@@ -5,8 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi import HTTPException
+from fastapi.responses import FileResponse, JSONResponse
 
 ROOT = Path(__file__).resolve().parent
 BACKEND_DIR = ROOT / "backend"
@@ -35,10 +35,26 @@ async def unknown_api_route(api_path: str = "") -> JSONResponse:
     return JSONResponse(status_code=404, content={"detail": "Not Found"})
 
 
-# API routes and explicit API 404s are registered before the SPA mount.
-# html=True serves index.html for React Router navigation and page refreshes.
-app.mount(
-    "/",
-    StaticFiles(directory=str(FRONTEND_DIST), html=True, check_dir=False),
-    name="frontend",
-)
+def _frontend_file(path: str) -> FileResponse:
+    """Serve a built asset, or the SPA entrypoint for client-side routes."""
+    dist = FRONTEND_DIST.resolve()
+    candidate = (dist / path).resolve()
+    if not candidate.is_relative_to(dist):
+        raise HTTPException(status_code=404, detail="Not Found")
+    if candidate.is_file():
+        return FileResponse(candidate)
+    # Extensionless GETs are browser navigations handled by the React app.
+    if not Path(path).suffix:
+        return FileResponse(dist / "index.html")
+    raise HTTPException(status_code=404, detail="Not Found")
+
+
+@app.get("/", include_in_schema=False)
+async def frontend_root() -> FileResponse:
+    return FileResponse(FRONTEND_DIST / "index.html")
+
+
+@app.get("/{frontend_path:path}", include_in_schema=False)
+async def frontend_route(frontend_path: str) -> FileResponse:
+    """Serve static files and support React Router refreshes."""
+    return _frontend_file(frontend_path)
