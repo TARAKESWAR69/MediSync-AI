@@ -1,0 +1,9 @@
+{
+  "name": "MediSync AI — Complete Healthcare Supply Intelligence Platform",
+  "short_name": "MediSync AI",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F4F6F3",
+  "theme_color": "#3F6A62",
+  "description": "Complete Healthcare Supply Intelligence Platform for proactive stockout prevention, expiry rescue, and safe medicine redistribution."
+}

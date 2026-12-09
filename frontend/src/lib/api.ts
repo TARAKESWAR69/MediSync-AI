@@ -1,0 +1,175 @@
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
+const TOKEN_KEY = "medisync_ai_token";
+const CACHE_PREFIX = "medisync_ai_cache_v1:";
+
+interface MemoryCacheEntry {
+  data: unknown;
+  fetchedAt: number;
+}
+
+const memoryCache = new Map<string, MemoryCacheEntry>();
+const inflightGets = new Map<string, Promise<FetchResult<unknown>>>();
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function getStoredToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setStoredToken(token: string | null): void {
+  memoryCache.clear();
+  inflightGets.clear();
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_KEY);
+  }
+}
+
+export function getCachedApiData<T>(path: string, maxAgeMs = Infinity): T | undefined {
+  const entry = memoryCache.get(path);
+  if (!entry) return undefined;
+  if (maxAgeMs !== Infinity && Date.now() - entry.fetchedAt > maxAgeMs) {
+    return undefined;
+  }
+  return entry.data as T;
+}
+
+export function isApiCacheFresh(path: string, maxAgeMs = 30_000): boolean {
+  const entry = memoryCache.get(path);
+  if (!entry) return false;
+  return Date.now() - entry.fetchedAt <= maxAgeMs;
+}
+
+export function invalidateApiCache(prefix?: string): void {
+  if (!prefix) {
+    memoryCache.clear();
+    inflightGets.clear();
+    return;
+  }
+  for (const key of Array.from(memoryCache.keys())) {
+    if (key.startsWith(prefix)) {
+      memoryCache.delete(key);
+    }
+  }
+  for (const key of Array.from(inflightGets.keys())) {
+    if (key.startsWith(prefix)) {
+      inflightGets.delete(key);
+    }
+  }
+}
+
+export function prefetchApiGet<T>(path: string): Promise<void> {
+  if (isApiCacheFresh(path) || inflightGets.has(path)) {
+    return Promise.resolve();
+  }
+  return apiGet<T>(path)
+    .then(() => undefined)
+    .catch(() => undefined);
+}
+
+interface CachedEnvelope<T> {
+  cachedAt: string;
+  data: T;
+}
+
+export interface FetchResult<T> {
+  data: T;
+  fromCache: boolean;
+  cachedAt?: string;
+}
+
+export async function apiGet<T>(path: string): Promise<FetchResult<T>> {
+  const existing = inflightGets.get(path);
+  if (existing) {
+    return existing as Promise<FetchResult<T>>;
+  }
+
+  const requestPromise = (async (): Promise<FetchResult<T>> => {
+    const token = getStoredToken();
+    const url = `${API_BASE}${path}`;
+    try {
+      const res = await fetch(url, {
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+      if (!res.ok) {
+        let detail = `Request failed (${res.status})`;
+        try {
+          const body = await res.json();
+          detail = body.detail || detail;
+        } catch {
+          // ignore parse error
+        }
+        throw new ApiError(res.status, detail);
+      }
+      const data = (await res.json()) as T;
+      memoryCache.set(path, { data, fetchedAt: Date.now() });
+      try {
+        const env: CachedEnvelope<T> = { cachedAt: new Date().toISOString(), data };
+        localStorage.setItem(`${CACHE_PREFIX}${path}`, JSON.stringify(env));
+      } catch {
+        // Ignore quota errors on cache write
+      }
+      window.dispatchEvent(new CustomEvent("medisync-connectivity", { detail: { stale: false } }));
+      return { data, fromCache: false };
+    } catch (err) {
+      if (err instanceof ApiError) {
+        throw err;
+      }
+      // Network unreachable: serve read-only cached snapshot if available and mark stale clearly
+      const cachedRaw = localStorage.getItem(`${CACHE_PREFIX}${path}`);
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw) as CachedEnvelope<T>;
+        memoryCache.set(path, { data: parsed.data, fetchedAt: Date.now() });
+        window.dispatchEvent(
+          new CustomEvent("medisync-connectivity", {
+            detail: { stale: true, cachedAt: parsed.cachedAt },
+          })
+        );
+        return { data: parsed.data, fromCache: true, cachedAt: parsed.cachedAt };
+      }
+      window.dispatchEvent(new CustomEvent("medisync-connectivity", { detail: { stale: true } }));
+      throw new ApiError(0, "Network unreachable and no cached snapshot is available for this view.");
+    }
+  })().finally(() => {
+    inflightGets.delete(path);
+  });
+
+  inflightGets.set(path, requestPromise as Promise<FetchResult<unknown>>);
+  return requestPromise;
+}
+
+export async function apiPost<T>(path: string, body?: unknown, method: "POST" | "PUT" = "POST"): Promise<T> {
+  if (!navigator.onLine) {
+    throw new ApiError(0, "Offline mode: write operations are disabled until connectivity returns.");
+  }
+  const token = getStoredToken();
+  const res = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  if (!res.ok) {
+    let detail = `Operation failed (${res.status})`;
+    try {
+      const errBody = await res.json();
+      detail = errBody.detail || detail;
+    } catch {
+      // ignore
+    }
+    throw new ApiError(res.status, detail);
+  }
+  return (await res.json()) as T;
+}

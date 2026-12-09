@@ -1,0 +1,170 @@
+@import "leaflet/dist/leaflet.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-page: #F4F7F5;
+  --bg-surface: #FAFBF8;
+  --bg-surface-muted: #ECF1EC;
+  --border-subtle: #DFE6DF;
+  --nav-bg: #3F6A62;
+  --accent-primary: #4A786F;
+  --accent-primary-hover: #3B625A;
+  --accent-soft: #E8F0EC;
+  --accent-text: #355C54;
+  --text-primary: #1E2E2A;
+  --text-secondary: #5C6F68;
+
+  --db-navy: #1E2E2A;
+  --db-teal: #4A786F;
+  --db-aqua: #5A8E84;
+  --db-bg: var(--bg-page);
+  --db-surface: var(--bg-surface);
+  --db-text: var(--text-primary);
+  --db-muted: var(--text-secondary);
+  --db-success: #2E7D5B;
+  --db-warning: #C88A2E;
+  --db-critical: #D14343;
+  --db-border: var(--border-subtle);
+}
+
+[data-theme="dark"],
+.dark {
+  --bg-page: #0B1210;
+  --bg-surface: #16221F;
+  --bg-surface-muted: #1E2E2A;
+  --border-subtle: #2A3F3A;
+  --nav-bg: #111C19;
+  --accent-primary: #4A786F;
+  --accent-primary-hover: #5A8E84;
+  --accent-soft: rgba(123, 184, 168, 0.16);
+  --accent-text: #7BB8A8;
+  --text-primary: #EEF4F1;
+  --text-secondary: #9CB2AA;
+
+  --db-navy: #EEF4F1;
+  --db-teal: #7BB8A8;
+  --db-aqua: #7BB8A8;
+  --db-bg: var(--bg-page);
+  --db-surface: var(--bg-surface);
+  --db-text: var(--text-primary);
+  --db-muted: var(--text-secondary);
+  --db-border: var(--border-subtle);
+}
+
+body {
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: Inter, "Noto Sans Devanagari", "Noto Sans Telugu", system-ui, -apple-system, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.leaflet-container {
+  font-family: inherit;
+  border-radius: 1rem;
+}
+
+@keyframes capsule-float-rotate {
+  0% {
+    transform: translateY(0px) rotate(25deg);
+  }
+  50% {
+    transform: translateY(-3px) rotate(205deg);
+  }
+  100% {
+    transform: translateY(0px) rotate(385deg);
+  }
+}
+
+@keyframes capsule-float-rotate-sm {
+  0% {
+    transform: translateY(0px) rotate(25deg);
+  }
+  50% {
+    transform: translateY(-1.5px) rotate(205deg);
+  }
+  100% {
+    transform: translateY(0px) rotate(385deg);
+  }
+}
+
+@keyframes capsule-radar-pulse {
+  0% {
+    transform: scale(0.45);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+
+@keyframes capsule-shadow-breathe {
+  0%, 100% {
+    transform: scaleX(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scaleX(0.8);
+    opacity: 0.22;
+  }
+}
+
+.capsule-loader-pill {
+  animation: capsule-float-rotate 2.2s ease-in-out infinite;
+}
+
+.capsule-loader-pill-sm {
+  animation: capsule-float-rotate-sm 2.2s ease-in-out infinite;
+}
+
+.capsule-loader-ring {
+  border: 1.5px solid var(--accent-primary);
+  animation: capsule-radar-pulse 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.capsule-loader-ring-sm {
+  border: 1px solid var(--accent-primary);
+  animation: capsule-radar-pulse 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.capsule-loader-ring-staggered {
+  animation-delay: -1s;
+}
+
+.capsule-loader-shadow {
+  background: radial-gradient(ellipse at center, rgba(74, 120, 111, 0.32) 0%, transparent 72%);
+  animation: capsule-shadow-breathe 2.2s ease-in-out infinite;
+}
+
+[data-theme="dark"] .capsule-loader-shadow,
+.dark .capsule-loader-shadow {
+  background: radial-gradient(ellipse at center, rgba(123, 184, 168, 0.42) 0%, transparent 72%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .capsule-loader-pill,
+  .capsule-loader-pill-sm {
+    animation: none;
+    transform: rotate(25deg);
+  }
+  .capsule-loader-ring,
+  .capsule-loader-ring-sm {
+    animation: none;
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  .capsule-loader-shadow {
+    animation: none;
+  }
+}
+
+/* Ambient background remains static so browser compositor caches glass surfaces with zero GPU lag */

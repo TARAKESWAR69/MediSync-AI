@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: medisync-ai-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: MEDISYNC_ENV
+        value: production
+      - key: MEDISYNC_DB_PATH
+        value: /tmp/medisync_ai.db
+      - key: MEDISYNC_JWT_SECRET
+        generateValue: true
+      - key: MEDISYNC_CORS_ORIGINS
+        value: https://medisync-ai.vercel.app,http://localhost:5173
+    healthCheckPath: /api/health
