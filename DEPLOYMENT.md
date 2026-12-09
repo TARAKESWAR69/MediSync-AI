@@ -8,7 +8,7 @@ This repository deploys its React/Vite frontend and FastAPI backend through one 
 2. Set Root Directory to ./ (the repository root).
 3. Select the FastAPI framework preset if Vercel does not detect it automatically.
 4. Use these commands:
-   - Install Command: npm ci --prefix frontend
+   - Install Command: pip install -r requirements.txt && npm ci --prefix frontend
    - Build Command: npm run build --prefix frontend
    - Output Directory: leave unset. FastAPI serves frontend/dist after the build.
 5. Add the server environment variables below for Production, Preview, and Development as appropriate, then deploy.
