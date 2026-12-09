@@ -32,14 +32,19 @@ class Settings(BaseSettings):
 
     @property
     def db_path(self) -> Path:
-        raw_env = os.environ.get("MEDISYNC_DB_PATH") or self.medisync_db_path
-        raw = Path(raw_env)
+        raw_env = os.environ.get("MEDISYNC_DB_PATH")
+        if not raw_env and os.environ.get("VERCEL") == "1":
+            return Path("/tmp/medisync_ai.db")
+        raw = Path(raw_env or self.medisync_db_path)
         if not raw.is_absolute():
             return (BASE_DIR / raw).resolve()
         return raw
 
     @property
     def cors_origins(self) -> list[str]:
+        # Same-origin Vercel traffic does not need CORS.
+        if os.environ.get("VERCEL") == "1" and not os.environ.get("MEDISYNC_CORS_ORIGINS"):
+            return []
         return [o.strip() for o in self.medisync_cors_origins.split(",") if o.strip()]
 
 
@@ -53,7 +58,8 @@ def get_settings() -> Settings:
     else:
         settings = Settings()
     if not settings.medisync_jwt_secret:
-        settings.medisync_jwt_secret = os.environ.get(
-            "MEDISYNC_JWT_SECRET", _EPHEMERAL_DEV_SECRET
-        )
+        configured_secret = os.environ.get("MEDISYNC_JWT_SECRET")
+        if os.environ.get("VERCEL") == "1" and not configured_secret:
+            raise RuntimeError("Set MEDISYNC_JWT_SECRET in the Vercel project environment.")
+        settings.medisync_jwt_secret = configured_secret or _EPHEMERAL_DEV_SECRET
     return settings

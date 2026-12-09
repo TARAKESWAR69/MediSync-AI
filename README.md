@@ -158,9 +158,8 @@ npm run build
 
 ## 11. Deployment
 
-- **Backend**: Configured via `render.yaml` and `backend/Dockerfile`. Set `MEDISYNC_ENV=production`, `MEDISYNC_JWT_SECRET`, `MEDISYNC_CORS_ORIGINS`, and optional `GEMINI_API_KEY` in your host's protected environment variables.
-- **Frontend**: Configured via `frontend/vercel.json` (set `VITE_API_BASE_URL` to your deployed backend URL).
-- **Docker**: `docker-compose.yml` runs both services locally on ports `8000` and `5173`.
+- **Full-stack Vercel deployment**: Use the repository root as the project root. The root FastAPI entrypoint serves the Vite production build and existing /api/* routes on the same domain. See [DEPLOYMENT.md](DEPLOYMENT.md) for Vercel settings and environment variables.
+- **Database**: Vercel's /tmp SQLite database supports reproducible synthetic demo data but is ephemeral and instance-local. It is not persistent production storage.
 
 ---
 
