@@ -43,7 +43,7 @@ The inspected DatabaseManager is SQLite-specific. It does not currently implemen
 - Root index.py imports the existing FastAPI application.
 - Existing API routes, including /api/health, are registered before the SPA mount.
 - Unknown /api routes return a JSON 404 and cannot fall through to index.html.
-- The frontend build is mounted at /. StaticFiles with html=True serves built assets and falls back to index.html for React Router navigation.
+- The frontend build is served from /. Built files are returned directly, while extensionless browser navigation paths return index.html for React Router. Missing asset paths return 404.
 - Frontend API calls use relative paths and the same domain. Keep VITE_API_BASE_URL blank in Vercel. Local development continues to use Vite's /api proxy to FastAPI at http://127.0.0.1:8000.
 
 ## Deploy and verify
