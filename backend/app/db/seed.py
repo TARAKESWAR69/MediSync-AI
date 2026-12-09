@@ -281,7 +281,7 @@ def _migrate_existing_database(db: DatabaseManager) -> None:
         )
 
 
-def seed_database(db: DatabaseManager | None = None, force_reset: bool = False) -> bool:
+def _seed_database_unlocked(db: DatabaseManager | None = None, force_reset: bool = False) -> bool:
     """Populate the database idempotently with deterministic Indian synthetic data.
 
     Returns True if seeding ran, False if data already existed and force_reset=False.
@@ -613,3 +613,15 @@ def seed_database(db: DatabaseManager | None = None, force_reset: bool = False) 
         )
 
     return True
+
+
+# Serialize schema checks and deterministic seeding within one Python worker.
+from threading import Lock
+
+_seed_lock = Lock()
+
+
+def seed_database(db: DatabaseManager | None = None, force_reset: bool = False) -> bool:
+    """Thread-safe wrapper for local and serverless startup initialization."""
+    with _seed_lock:
+        return _seed_database_unlocked(db=db, force_reset=force_reset)
