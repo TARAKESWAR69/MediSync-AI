@@ -15,21 +15,10 @@ export default defineConfig({
       },
     },
   },
-  build: {
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          "react-vendor": ["react", "react-dom"],
-          "charts-vendor": ["recharts"],
-          "map-vendor": ["leaflet"],
-          "export-vendor": ["jspdf", "html-to-image"],
-        },
-      },
-    },
-  },
   test: {
     environment: "jsdom",
     globals: true,
     setupFiles: "./src/test/setup.ts",
   },
 });
+
