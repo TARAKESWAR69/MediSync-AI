@@ -340,10 +340,11 @@ export function OverviewPage({
     return status === "CRITICAL" ? "CRITICAL" : "LOW STOCK";
   };
   const getRiskBadgeTier = (item: DashboardRiskSummaryItem): "CRITICAL" | "LOW STOCK" =>
-    item.supply_status === "Critical" ? "CRITICAL" : "LOW STOCK";
+    getStockBadgeTier(item.current_stock, item.safety_stock);
 
   const shortageRows = rawShortageRows.filter((item) => {
-    return item.supply_status === "Critical" || item.supply_status === "Low";
+    const status = getStockStatus(item.current_stock, item.safety_stock);
+    return status === "CRITICAL" || status === "LOW";
   }).sort((a, b) => {
     const tierA = getRiskBadgeTier(a) === "CRITICAL" ? 0 : 1;
     const tierB = getRiskBadgeTier(b) === "CRITICAL" ? 0 : 1;
