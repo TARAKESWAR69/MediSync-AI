@@ -177,6 +177,18 @@ export function OverviewPage({
   const { lang, t } = useI18n();
   const { user, hasPermission } = useAuth();
   const overviewPath = `/api/overview?horizon_days=${horizonDays}`;
+  const inventoryFacilityFilter =
+    user?.role === "pharmacist" && user.facility_id
+      ? `&facility_id=${encodeURIComponent(user.facility_id)}`
+      : "";
+  const inventoryBalancesPath = `/api/inventory/balances?limit=80${inventoryFacilityFilter}`;
+  type InventoryStatusRow = Pick<DashboardRiskSummaryItem, "facility_id" | "medicine_id"> & { stock_status: string };
+  const getInventoryStatusKey = (item: Pick<DashboardRiskSummaryItem, "facility_id" | "medicine_id">) =>
+    `${item.facility_id}-${item.medicine_id}`;
+  const cachedInventoryRows = getCachedApiData<{ items: InventoryStatusRow[] }>(inventoryBalancesPath)?.items;
+  const [inventoryStatuses, setInventoryStatuses] = useState<Record<string, string>>(() =>
+    Object.fromEntries((cachedInventoryRows || []).map((item) => [getInventoryStatusKey(item), item.stock_status]))
+  );
   const [data, setData] = useState<OverviewResponse | null>(
     () => getCachedApiData<OverviewResponse>(overviewPath) ?? null
   );
@@ -232,6 +244,16 @@ export function OverviewPage({
     }
     load();
   }, [horizonDays, refreshKey, lang]);
+
+  useEffect(() => {
+    apiGet<{ items: InventoryStatusRow[] }>(inventoryBalancesPath)
+      .then((res) => {
+        setInventoryStatuses(Object.fromEntries(
+          (res.data.items || []).map((item) => [getInventoryStatusKey(item), item.stock_status])
+        ));
+      })
+      .catch(() => undefined);
+  }, [inventoryBalancesPath, refreshKey]);
 
   useEffect(() => {
     const handleTransferMutation = (event: Event) => {
@@ -339,12 +361,14 @@ export function OverviewPage({
     const status = getStockStatus(current, minReserve);
     return status === "CRITICAL" ? "CRITICAL" : "LOW STOCK";
   };
+  const getInventoryStatus = (item: DashboardRiskSummaryItem) =>
+    inventoryStatuses[getInventoryStatusKey(item)] || item.supply_status;
   const getRiskBadgeTier = (item: DashboardRiskSummaryItem): "CRITICAL" | "LOW STOCK" =>
-    getStockBadgeTier(item.current_stock, item.safety_stock);
+    getInventoryStatus(item) === "Critical" ? "CRITICAL" : "LOW STOCK";
 
   const shortageRows = rawShortageRows.filter((item) => {
-    const status = getStockStatus(item.current_stock, item.safety_stock);
-    return status === "CRITICAL" || status === "LOW";
+    const status = getInventoryStatus(item);
+    return status === "Critical" || status === "Low";
   }).sort((a, b) => {
     const tierA = getRiskBadgeTier(a) === "CRITICAL" ? 0 : 1;
     const tierB = getRiskBadgeTier(b) === "CRITICAL" ? 0 : 1;
