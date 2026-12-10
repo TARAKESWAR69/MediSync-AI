@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { MotionConfig } from "framer-motion";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
@@ -10,10 +10,11 @@ import { AmbientBotanicalBackground } from "./components/layout/AmbientBotanical
 import { DemoBanner, DemoStartingBanner } from "./components/layout/DemoBanner";
 import { ErrorBanner, LoadingState } from "./components/ui/Primitives";
 import { OverviewPage } from "./pages/OverviewPage";
-import { InventoryPage } from "./pages/InventoryPage";
-import { ShortagesPage } from "./pages/ShortagesPage";
 import { TransfersPage } from "./pages/TransfersPage";
-import { MorePage } from "./pages/MorePage";
+
+const InventoryPage = lazy(() => import("./pages/InventoryPage").then((module) => ({ default: module.InventoryPage })));
+const ShortagesPage = lazy(() => import("./pages/ShortagesPage").then((module) => ({ default: module.ShortagesPage })));
+const MorePage = lazy(() => import("./pages/MorePage").then((module) => ({ default: module.MorePage })));
 
 function WorkspaceShell() {
   const { user, loading, error, retrySession } = useAuth();
@@ -65,6 +66,18 @@ function WorkspaceShell() {
     }, 20);
     return () => window.clearTimeout(timer);
   }, [userId, userRole, userFacilityId, horizonDays, refreshKey]);
+
+  useEffect(() => {
+    if (!userId) return;
+    const timer = window.setTimeout(() => {
+      void Promise.allSettled([
+        import("./pages/InventoryPage"),
+        import("./pages/ShortagesPage"),
+        import("./pages/MorePage"),
+      ]);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [userId]);
 
   const demoTourFocus: DemoTourFocus | null =
     demoPanelOpen && demoStatus && demoStatus.is_active && demoStatus.current_step >= 1
@@ -312,30 +325,34 @@ function WorkspaceShell() {
         </div>
         {(visitedSections.has("inventory") || section === "inventory") && (
           <div className={section === "inventory" ? "block" : "hidden"} aria-hidden={section !== "inventory"}>
-            <InventoryPage
-              refreshKey={refreshKey}
-              onNavigate={handleSelectSection}
-              requestedTab={inventorySubTab}
-              onTabChange={setInventorySubTab}
-              demoFocus={demoTourFocus}
-              requestedMedicineFilter={inventoryTarget}
-              onMedicineFilterHandled={() => setInventoryTarget(null)}
-            />
+            <Suspense fallback={<div className="min-h-40" aria-busy="true" />}>
+              <InventoryPage
+                refreshKey={refreshKey}
+                onNavigate={handleSelectSection}
+                requestedTab={inventorySubTab}
+                onTabChange={setInventorySubTab}
+                demoFocus={demoTourFocus}
+                requestedMedicineFilter={inventoryTarget}
+                onMedicineFilterHandled={() => setInventoryTarget(null)}
+              />
+            </Suspense>
           </div>
         )}
         {(visitedSections.has("shortages") || section === "shortages") && (
           <div className={section === "shortages" ? "block" : "hidden"} aria-hidden={section !== "shortages"}>
-            <ShortagesPage
-              horizonDays={horizonDays}
-              onChangeHorizon={setHorizonDays}
-              refreshKey={refreshKey}
-              onNavigate={handleSelectSection}
-              requestedTab={shortageSubTab}
-              onTabChange={setShortageSubTab}
-              demoFocus={demoTourFocus}
-              requestedMedicine={shortageTarget}
-              onMedicineTargetHandled={() => setShortageTarget(null)}
-            />
+            <Suspense fallback={<div className="min-h-40" aria-busy="true" />}>
+              <ShortagesPage
+                horizonDays={horizonDays}
+                onChangeHorizon={setHorizonDays}
+                refreshKey={refreshKey}
+                onNavigate={handleSelectSection}
+                requestedTab={shortageSubTab}
+                onTabChange={setShortageSubTab}
+                demoFocus={demoTourFocus}
+                requestedMedicine={shortageTarget}
+                onMedicineTargetHandled={() => setShortageTarget(null)}
+              />
+            </Suspense>
           </div>
         )}
         {(visitedSections.has("transfers") || section === "transfers") && (
@@ -353,22 +370,24 @@ function WorkspaceShell() {
         )}
         {(visitedSections.has("more") || section === "more") && (
           <div className={section === "more" ? "block" : "hidden"} aria-hidden={section !== "more"}>
-            <MorePage
-              activeSub={moreSub}
-              onSelectSub={setMoreSub}
-              horizonDays={horizonDays}
-              onChangeHorizon={setHorizonDays}
-              refreshKey={refreshKey}
-              onMutated={bumpRefresh}
-              isSectionActive={section === "more"}
-              onViewInInventory={(medicineName, facilityName) => {
-                setInventoryTarget({ medicineName, facilityName });
-                setInventorySubTab("stock");
-                markVisited("inventory");
-                setSection("inventory");
-              }}
-              onNavigateTarget={navigateWithSubTab}
-            />
+            <Suspense fallback={<div className="min-h-40" aria-busy="true" />}>
+              <MorePage
+                activeSub={moreSub}
+                onSelectSub={setMoreSub}
+                horizonDays={horizonDays}
+                onChangeHorizon={setHorizonDays}
+                refreshKey={refreshKey}
+                onMutated={bumpRefresh}
+                isSectionActive={section === "more"}
+                onViewInInventory={(medicineName, facilityName) => {
+                  setInventoryTarget({ medicineName, facilityName });
+                  setInventorySubTab("stock");
+                  markVisited("inventory");
+                  setSection("inventory");
+                }}
+                onNavigateTarget={navigateWithSubTab}
+              />
+            </Suspense>
           </div>
         )}
       </div>

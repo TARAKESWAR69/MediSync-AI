@@ -189,6 +189,7 @@ export function OverviewPage({
   const [inventoryStatuses, setInventoryStatuses] = useState<Record<string, string>>(() =>
     Object.fromEntries((cachedInventoryRows || []).map((item) => [getInventoryStatusKey(item), item.stock_status]))
   );
+  const [inventoryStatusesLoaded, setInventoryStatusesLoaded] = useState(() => Array.isArray(cachedInventoryRows));
   const [data, setData] = useState<OverviewResponse | null>(
     () => getCachedApiData<OverviewResponse>(overviewPath) ?? null
   );
@@ -248,9 +249,11 @@ export function OverviewPage({
   useEffect(() => {
     apiGet<{ items: InventoryStatusRow[] }>(inventoryBalancesPath)
       .then((res) => {
+        if (!Array.isArray(res.data?.items)) return;
         setInventoryStatuses(Object.fromEntries(
-          (res.data.items || []).map((item) => [getInventoryStatusKey(item), item.stock_status])
+          res.data.items.map((item) => [getInventoryStatusKey(item), item.stock_status])
         ));
+        setInventoryStatusesLoaded(true);
       })
       .catch(() => undefined);
   }, [inventoryBalancesPath, refreshKey]);
@@ -367,6 +370,8 @@ export function OverviewPage({
     getInventoryStatus(item) === "Critical" ? "CRITICAL" : "LOW STOCK";
 
   const shortageRows = rawShortageRows.filter((item) => {
+    const key = getInventoryStatusKey(item);
+    if (inventoryStatusesLoaded && !(key in inventoryStatuses)) return false;
     const status = getInventoryStatus(item);
     return status === "Critical" || status === "Low";
   }).sort((a, b) => {
