@@ -210,7 +210,9 @@ def _assemble_overview_payload(
             "medicines_monitored": med_count,
             "shortage_alerts": counts["critical"] + counts["high"],
             "medicines_needing_attention": medicines_needing_attention,
-            "pending_transfers": len(pending_proposals),
+            # Keep the Overview KPI in sync with the active transfer rows shown
+            # in dashboard_ai.redistribution_plan (including live recommendations).
+            "pending_transfers": len(dashboard_ai.get("redistribution_plan", [])),
             "risk_counts": counts,
             "near_expiry_batches": expiry["within_30_days_count"],
             "surplus_pairs_available": len(surplus_items),

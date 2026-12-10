@@ -40,6 +40,8 @@ interface TransferRecord {
   executed_at: string;
 }
 
+const ACTIVE_TRANSFER_STATUSES = new Set(["pending", "approved", "auto_approved", "in_transit"]);
+
 export function TransfersPage({
   horizonDays,
   refreshKey,
@@ -133,6 +135,13 @@ export function TransfersPage({
   };
 
   const handleAction = async (id: string, action: "approve" | "reject" | "complete") => {
+    const currentProposal = data?.items.find((item) => item.id === id);
+    if (
+      !currentProposal ||
+      (action === "approve" && currentProposal.status !== "pending") ||
+      (action === "reject" && currentProposal.status !== "pending") ||
+      (action === "complete" && !["approved", "auto_approved", "in_transit"].includes(currentProposal.status))
+    ) return;
     setBusy(true);
     const previousData = data;
     setData((current) => current ? {
@@ -169,7 +178,7 @@ export function TransfersPage({
   if (loading && !data) return <LoadingState label={t.transfers.loading} />;
   if (error && !data) return <ErrorBanner message={error} onRetry={load} />;
 
-  const rawProposals = (data?.items || []).filter((p) => p.status !== "completed");
+  const rawProposals = (data?.items || []).filter((p) => ACTIVE_TRANSFER_STATUSES.has(p.status));
   const isDemoProposalMatch = (p: RedistributionProposal) =>
     Boolean(
       demoFocus &&
@@ -471,4 +480,3 @@ export function TransfersPage({
     </div>
   );
 }
-

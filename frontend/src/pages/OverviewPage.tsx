@@ -103,6 +103,8 @@ function updateRiskForDeliveredStock(
 
 type TransferMutationAction = "approve" | "reject" | "complete";
 
+const ACTIVE_TRANSFER_STATUSES = new Set(["pending", "approved", "auto_approved", "in_transit"]);
+
 function applyTransferToOverview(
   current: OverviewResponse,
   move: DashboardRedistributionItem,
@@ -141,7 +143,7 @@ function applyTransferToOverview(
     ...current,
     network_health: {
       ...current.network_health,
-      pending_transfers: action === "approve" || action === "reject"
+      pending_transfers: action === "reject" || action === "complete"
         ? Math.max(0, current.network_health.pending_transfers - 1)
         : current.network_health.pending_transfers,
       shortage_alerts: Math.max(0, current.network_health.shortage_alerts - alertDelta),
@@ -258,6 +260,10 @@ export function OverviewPage({
   };
 
   const handleTransferAction = async (move: DashboardRedistributionItem) => {
+    if (move.is_persisted && !ACTIVE_TRANSFER_STATUSES.has(move.status)) {
+      setFeedback("This transfer is no longer active. Refresh the dashboard to see its latest status.");
+      return;
+    }
     setBusyId(move.id);
     const previousData = data;
     const action = !move.is_persisted ? "generate" : move.status === "pending" ? "approve" : "complete";
@@ -368,11 +374,16 @@ export function OverviewPage({
     return getReservePct(a.current_stock, a.safety_stock) - getReservePct(b.current_stock, b.safety_stock);
   });
 
-  const transferRows = data.redistribution_plan || [];
-  const lowStockCount = shortageRows.length;
-  const pendingTransfersCount = transferRows.length;
-  const hasRichLists = lowStockCount > 0 || pendingTransfersCount > 0;
-  const totalCount = hasRichLists ? lowStockCount + pendingTransfersCount : data.priority_actions.length;
+  const activePendingTransfers = (data.redistribution_plan || []).filter((move) =>
+    move.is_persisted
+      ? ACTIVE_TRANSFER_STATUSES.has(move.status)
+      : move.status === "recommended"
+  );
+  const transferRows = activePendingTransfers;
+  const lowStockAlerts = shortageRows;
+  const lowStockCount = lowStockAlerts.length;
+  const hasRichLists = lowStockCount > 0 || activePendingTransfers.length > 0;
+  const totalCount = lowStockAlerts.length + activePendingTransfers.length;
 
   type UnifiedActionItem =
     | {
@@ -571,7 +582,7 @@ export function OverviewPage({
           <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] p-0.5 text-xs">
             {[
               { id: "shortages", label: `${t.overview.actionTabLowStock} (${lowStockCount})` },
-              { id: "transfers", label: `${t.overview.actionTabPendingTransfers} (${pendingTransfersCount})` },
+              { id: "transfers", label: `${t.overview.actionTabPendingTransfers} (${activePendingTransfers.length})` },
               { id: "all", label: `${t.overview.actionTabAll} (${totalCount})` },
             ].map((tab) => (
               <button
@@ -854,4 +865,3 @@ export function OverviewPage({
     </div>
   );
 }
-

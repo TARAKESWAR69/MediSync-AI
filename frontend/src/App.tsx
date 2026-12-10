@@ -55,6 +55,28 @@ function WorkspaceShell() {
     return () => window.clearTimeout(timer);
   }, [demoTourFocus?.step, section, inventorySubTab, shortageSubTab, transfersSubTab, refreshKey]);
 
+  useEffect(() => {
+    if (!user) return;
+    const preloadPages = () => {
+      void Promise.allSettled([
+        import("./pages/InventoryPage"),
+        import("./pages/ShortagesPage"),
+        import("./pages/TransfersPage"),
+        import("./pages/MorePage"),
+      ]);
+    };
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    if (idleWindow.requestIdleCallback) {
+      const idleId = idleWindow.requestIdleCallback(preloadPages, { timeout: 1800 });
+      return () => idleWindow.cancelIdleCallback?.(idleId);
+    }
+    const timeoutId = window.setTimeout(preloadPages, 1200);
+    return () => window.clearTimeout(timeoutId);
+  }, [user?.id]);
+
   if (loading) {
     return (
       <div className="relative flex min-h-screen items-center justify-center bg-[#F4F7F5] dark:bg-[#0B1210]">
@@ -200,7 +222,17 @@ function WorkspaceShell() {
         />
       )}
 
-      <Suspense fallback={<LoadingState label={t.common.loading} />}>
+      <Suspense fallback={
+        <div role="status" aria-busy="true" aria-label={t.common.loading} className="min-h-[60vh] space-y-5 py-2">
+          <div className="h-8 w-56 animate-pulse rounded-lg bg-[var(--border-subtle)]/60" />
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {Array.from({ length: 4 }, (_, index) => (
+              <div key={index} className="h-24 animate-pulse rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]" />
+            ))}
+          </div>
+          <div className="h-64 animate-pulse rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]" />
+        </div>
+      }>
       <div key={user.id}>
         <div className={section === "overview" ? "block" : "hidden"} aria-hidden={section !== "overview"}>
           <OverviewPage
@@ -300,4 +332,3 @@ export default function App() {
     </MotionConfig>
   );
 }
-
