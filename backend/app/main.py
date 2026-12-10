@@ -26,16 +26,13 @@ from app.auth.rbac import ROLE_PERMISSIONS, AuthenticatedUser
 from app.config import get_settings
 from app.db.connection import get_db
 from app.db.seed import seed_database
-from app.services.data_quality import run_data_quality_scan
 from app.services.redistribution import generate_redistribution_proposals
-from app.services.risk_engine import evaluate_network_risk
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Ensure SQLite schema, synthetic dataset, initial proposals, and risk caches are ready on startup."""
+    """Ensure the schema, synthetic dataset, and initial proposals are ready on startup."""
     seed_database(force_reset=False)
-    run_data_quality_scan()
     settings = get_settings()
     if settings.medisync_env != "test":
         db = get_db()
@@ -53,8 +50,6 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
                 permissions=frozenset(ROLE_PERMISSIONS["network_admin"]),
             )
             generate_redistribution_proposals(horizon_days=7, user=system_user, persist=True)
-    evaluate_network_risk(horizon_days=7)
-    evaluate_network_risk(horizon_days=10)
     yield
 
 
@@ -113,3 +108,4 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+

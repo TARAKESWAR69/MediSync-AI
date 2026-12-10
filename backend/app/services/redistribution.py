@@ -926,7 +926,10 @@ def review_proposal(
             metadata={"donor_facility_id": prop_d["donor_facility_id"], "in_transit_qty": in_transit_val},
         )
 
-    return next(p for p in list_proposals(limit=200) if p["id"] == proposal_id)
+    # The action endpoint only needs to confirm the new state. Rebuilding the
+    # entire proposal list here also recalculates network forecasts after the
+    # transaction, adding substantial latency to every approval/rejection.
+    return {"id": proposal_id, "status": next_status}
 
 
 def complete_transfer(proposal_id: str, reason: str, user: AuthenticatedUser) -> dict[str, Any]:
@@ -1166,3 +1169,4 @@ def list_transfer_history(limit: int = 100) -> list[dict[str, Any]]:
             (limit,),
         ).fetchall()
     return [{**dict(r), "was_auto_approved": bool(r["was_auto_approved"])} for r in rows]
+
