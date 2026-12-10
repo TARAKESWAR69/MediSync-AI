@@ -7,6 +7,22 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.json" />
     <title>MediSync AI — Complete Healthcare Supply Intelligence Platform</title>
+    <script>
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.getRegistrations().then((registrations) => {
+          const legacy = registrations.filter((registration) =>
+            [registration.active, registration.waiting, registration.installing].some((worker) =>
+              worker?.scriptURL && new URL(worker.scriptURL).pathname.endsWith("/sw.js")
+            )
+          );
+          if (legacy.length) {
+            Promise.all(legacy.map((registration) => registration.unregister()))
+              .then(() => window.location.reload())
+              .catch(() => {});
+          }
+        }).catch(() => {});
+      }
+    </script>
   </head>
   <body class="bg-[#F4F6F3] text-[#1E2E2A] antialiased">
     <div id="root">
