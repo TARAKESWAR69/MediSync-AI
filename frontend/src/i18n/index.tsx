@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import { en, type TranslationDict } from "./en";
 import { hi } from "./hi";
 import { te } from "./te";
+import { storageGet, storageSet } from "../lib/storage";
 
 export type LanguageCode = "en" | "hi" | "te";
 
@@ -21,7 +22,7 @@ const I18nContext = createContext<I18nContextValue>({
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<LanguageCode>(() => {
-    const saved = localStorage.getItem("medisync_ai_lang") as LanguageCode | null;
+    const saved = storageGet("medisync_ai_lang") as LanguageCode | null;
     return saved && saved in DICTIONARIES ? saved : "en";
   });
 
@@ -31,7 +32,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
 
   const setLang = (next: LanguageCode) => {
     setLangState(next);
-    localStorage.setItem("medisync_ai_lang", next);
+    storageSet("medisync_ai_lang", next);
   };
 
   return (
@@ -44,3 +45,4 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
 export function useI18n() {
   return useContext(I18nContext);
 }
+

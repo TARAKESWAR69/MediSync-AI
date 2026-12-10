@@ -1,3 +1,5 @@
+import { storageGet, storageKeys, storageRemove, storageSet } from "./storage";
+
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
 const TOKEN_KEY = "medisync_ai_token";
 const CACHE_PREFIX = "medisync_ai_cache_v1:";
@@ -19,23 +21,29 @@ export class ApiError extends Error {
 }
 
 export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  try {
+    return window.localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return memoryToken;
+  }
 }
 
+let memoryToken: string | null = null;
+
 export function setStoredToken(token: string | null): void {
-  const existingToken = localStorage.getItem(TOKEN_KEY);
+  const existingToken = storageGet(TOKEN_KEY);
   if (existingToken !== token) {
     memoryCache.clear();
     inflightGets.clear();
-    for (let index = localStorage.length - 1; index >= 0; index -= 1) {
-      const key = localStorage.key(index);
-      if (key?.startsWith(CACHE_PREFIX)) localStorage.removeItem(key);
+    for (const key of storageKeys()) {
+      if (key.startsWith(CACHE_PREFIX)) storageRemove(key);
     }
   }
+  memoryToken = token;
   if (token) {
-    localStorage.setItem(TOKEN_KEY, token);
+    storageSet(TOKEN_KEY, token);
   } else {
-    localStorage.removeItem(TOKEN_KEY);
+    storageRemove(TOKEN_KEY);
   }
 }
 
@@ -43,7 +51,7 @@ export function getCachedApiData<T>(path: string, maxAgeMs = Infinity): T | unde
   let entry = memoryCache.get(path);
   if (!entry) {
     try {
-      const raw = localStorage.getItem(`${CACHE_PREFIX}${path}`);
+      const raw = storageGet(`${CACHE_PREFIX}${path}`);
       if (raw) {
         const cached = JSON.parse(raw) as CachedEnvelope<T>;
         const fetchedAt = Date.parse(cached.cachedAt);
@@ -52,7 +60,7 @@ export function getCachedApiData<T>(path: string, maxAgeMs = Infinity): T | unde
         memoryCache.set(path, entry);
       }
     } catch {
-      localStorage.removeItem(`${CACHE_PREFIX}${path}`);
+      storageRemove(`${CACHE_PREFIX}${path}`);
     }
   }
   if (!entry) return undefined;
@@ -135,7 +143,7 @@ export async function apiGet<T>(path: string): Promise<FetchResult<T>> {
       memoryCache.set(path, { data, fetchedAt: Date.now() });
       try {
         const env: CachedEnvelope<T> = { cachedAt: new Date().toISOString(), data };
-        localStorage.setItem(`${CACHE_PREFIX}${path}`, JSON.stringify(env));
+        storageSet(`${CACHE_PREFIX}${path}`, JSON.stringify(env));
       } catch {
         // Ignore quota errors on cache write
       }
@@ -146,7 +154,7 @@ export async function apiGet<T>(path: string): Promise<FetchResult<T>> {
         throw err;
       }
       // Network unreachable: serve read-only cached snapshot if available and mark stale clearly
-      const cachedRaw = localStorage.getItem(`${CACHE_PREFIX}${path}`);
+      const cachedRaw = storageGet(`${CACHE_PREFIX}${path}`);
       if (cachedRaw) {
         const parsed = JSON.parse(cachedRaw) as CachedEnvelope<T>;
         memoryCache.set(path, { data: parsed.data, fetchedAt: Date.now() });

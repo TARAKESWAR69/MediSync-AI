@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { ApiError, apiGet, apiPost, getStoredToken, setStoredToken } from "../lib/api";
 import type { UserProfile } from "../types/api";
+import { storageGet, storageRemove, storageSet } from "../lib/storage";
 
 export const DEMO_ROLE_ACCOUNTS = [
   { username: "admin_ananya", label: "Network Administrator (Dr. Ananya Sharma)" },
@@ -31,10 +32,10 @@ const USER_CACHE_KEY = "medisync_ai_cached_user";
 
 function getCachedUser(): UserProfile | null {
   try {
-    const raw = localStorage.getItem(USER_CACHE_KEY);
+    const raw = storageGet(USER_CACHE_KEY);
     return raw ? (JSON.parse(raw) as UserProfile) : null;
   } catch {
-    localStorage.removeItem(USER_CACHE_KEY);
+    storageRemove(USER_CACHE_KEY);
     return null;
   }
 }
@@ -52,7 +53,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await apiGet<UserProfile>("/api/auth/me");
         setUser(res.data);
-        localStorage.setItem(USER_CACHE_KEY, JSON.stringify(res.data));
+        storageSet(USER_CACHE_KEY, JSON.stringify(res.data));
         setLoading(false);
         return;
       } catch (err) {
@@ -61,18 +62,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         setStoredToken(null);
-        localStorage.removeItem(USER_CACHE_KEY);
+        storageRemove(USER_CACHE_KEY);
         setUser(null);
       }
     }
     try {
-      const lastUser = localStorage.getItem("medisync_ai_role_user") || "admin_ananya";
+      const lastUser = storageGet("medisync_ai_role_user") || "admin_ananya";
       const res = await apiPost<{ access_token: string; user: UserProfile }>("/api/auth/demo-login", {
         username: lastUser,
       });
       setStoredToken(res.access_token);
       setUser(res.user);
-      localStorage.setItem(USER_CACHE_KEY, JSON.stringify(res.user));
+      storageSet(USER_CACHE_KEY, JSON.stringify(res.user));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not connect to MediSync AI backend.");
     } finally {
@@ -88,13 +89,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const res = await apiPost<{ access_token: string; user: UserProfile }>("/api/auth/demo-login", {
       username,
     });
-    localStorage.setItem("medisync_ai_role_user", username);
+    storageSet("medisync_ai_role_user", username);
     setStoredToken(res.access_token);
     setUser(res.user);
-    localStorage.setItem(USER_CACHE_KEY, JSON.stringify(res.user));
+    storageSet(USER_CACHE_KEY, JSON.stringify(res.user));
   };
 
-  const hasPermission = (perm: string) => Boolean(user?.permissions.includes(perm));
+  // Cached profiles can outlive API schema changes and omit permissions.
+  // Treat those stale profiles as having no elevated permissions instead of
+  // throwing during render and leaving the application blank.
+  const hasPermission = (perm: string) => Boolean(user?.permissions?.includes(perm));
 
   return (
     <AuthContext.Provider
