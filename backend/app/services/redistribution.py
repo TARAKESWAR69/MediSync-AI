@@ -28,6 +28,9 @@ ESSENTIALITY_PRIORITY_WEIGHT = {
 }
 
 
+ACTIVE_TRANSFER_STATUSES = frozenset({"pending", "approved", "auto_approved", "in_transit"})
+
+
 def _classify_post_transfer_risk(
     *,
     stock_after: int,

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
@@ -22,6 +21,10 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("MEDISYNC_DB_PATH", str(db_file))
     monkeypatch.setenv("MEDISYNC_JWT_SECRET", "test-only-ephemeral-secret-key-at-least-32-bytes")
 
+    for variable in ("GEMINI_API_KEY", "GEMINI_API_KEY_FALLBACK_1", "GEMINI_API_KEY_FALLBACK_2",
+                     "TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN"):
+        monkeypatch.delenv(variable, raising=False)
+
     # Reset singleton db manager
     import app.db.connection as conn_mod
     conn_mod._default_db = None
@@ -32,11 +35,3 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         yield tc
 
     conn_mod._default_db = None
-
-
-def login_as(client: TestClient, username: str) -> dict[str, str]:
-    """Helper to authenticate as a synthetic demo account and return Auth headers."""
-    resp = client.post("/api/auth/demo-login", json={"username": username})
-    assert resp.status_code == 200, resp.text
-    token = resp.json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}

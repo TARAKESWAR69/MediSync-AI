@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import Any, Literal
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 RoleName = Literal["network_admin", "hospital_admin", "pharmacist", "supply_chain_manager"]
@@ -131,6 +131,8 @@ class CopilotHistoryMessage(BaseModel):
 
 
 class CopilotQueryRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     question: str = Field(..., min_length=1, max_length=1000)
     horizon_days: int = Field(default=7, ge=1, le=14)
     history: list[CopilotHistoryMessage] = Field(default_factory=list, max_length=12)

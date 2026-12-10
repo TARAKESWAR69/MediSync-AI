@@ -8,15 +8,18 @@ strictly grounding every response in live MediSync AI database intelligence.
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
-from app.config import get_settings
+from app.services.copilot_query import (
+    clean_facility_name, contains_token, extract_horizon, match_category,
+    match_facility, match_medicine, match_region,
+)
+from app.services.gemini import candidate_texts, resolve_key_chain
 from app.db.connection import get_db
 from app.services.expiry_rescue import analyze_expiry_rescue
 from app.services.impact import calculate_impact_metrics
 from app.services.procurement import get_procurement_recommendations
-from app.services.redistribution import get_policy_settings, list_proposals
+from app.services.redistribution import ACTIVE_TRANSFER_STATUSES, get_policy_settings, list_proposals
 from app.services.risk_engine import evaluate_network_risk
 
 
@@ -29,107 +32,6 @@ SUGGESTED_PROMPTS = [
     "How much inventory could be saved through redistribution?",
     "Why is Krishna Valley CHC at risk?",
 ]
-
-_PLACEHOLDER_KEYS = {"", "your_api_key", "your-api-key", "changeme", "none", "null"}
-
-_GENERIC_FACILITY_WORDS = {
-    "district", "hospital", "supply", "depot", "medical", "health", "centre",
-    "center", "clinic", "rural", "block", "urban", "regional", "institute",
-    "general", "community", "primary", "synthetic", "valley",
-}
-_REGIONS = ("North", "South", "East", "West", "Central")
-
-
-def _clean_facility_name(name: str) -> str:
-    return name.replace(" (Synthetic)", "")
-
-
-def _is_usable_key(raw: str | None) -> bool:
-    if not raw:
-        return False
-    val = raw.strip()
-    return bool(val) and val.lower() not in _PLACEHOLDER_KEYS
-
-
-def _resolve_key_chain() -> tuple[list[str], str]:
-    """Return ordered deduplicated server-side API keys [primary, fallback1, fallback2] and model."""
-    settings = get_settings()
-    chain: list[str] = []
-    seen: set[str] = set()
-
-    for raw in (
-        settings.gemini_api_key,
-        settings.gemini_api_key_fallback_1,
-        settings.gemini_api_key_fallback_2,
-    ):
-        candidate = str(raw or "").strip()
-        if _is_usable_key(candidate) and candidate not in seen:
-            seen.add(candidate)
-            chain.append(candidate)
-
-    model = settings.gemini_model.strip() or "gemini-3.5-flash-lite"
-    return chain, model
-
-
-def _extract_horizon(question: str, default_horizon: int) -> int:
-    q = question.lower()
-    if "24 hour" in q or "24h" in q or "1 day" in q or "tomorrow" in q:
-        return 1
-    m = re.search(r"(\d+)\s*day", q)
-    if m:
-        return max(1, min(14, int(m.group(1))))
-    return default_horizon
-
-
-def _contains_token(ql: str, token: str) -> bool:
-    t = token.strip().lower()
-    if not t:
-        return False
-    if len(t) <= 4 or " " not in t:
-        return bool(re.search(rf"\b{re.escape(t)}\b", ql))
-    return t in ql
-
-
-def _match_facility(ql: str, facilities: list[dict[str, Any]]) -> dict[str, Any] | None:
-    for f in facilities:
-        clean = _clean_facility_name(f["name"]).split(" - ")[0].strip().lower()
-        if clean and clean in ql:
-            return f
-        if _contains_token(ql, f["city"]) or _contains_token(ql, f["id"]):
-            return f
-    for f in facilities:
-        clean = _clean_facility_name(f["name"]).split(" - ")[0].strip().lower()
-        words = [w for w in re.split(r"[^a-z0-9]+", clean) if len(w) >= 4 and w not in _GENERIC_FACILITY_WORDS]
-        if any(_contains_token(ql, w) for w in words):
-            return f
-    return None
-
-
-def _match_medicine(ql: str, medicines: list[dict[str, Any]]) -> dict[str, Any] | None:
-    for m in medicines:
-        if m["generic_name"].lower() in ql or _contains_token(ql, m["id"]):
-            return m
-    for m in medicines:
-        first_word = m["generic_name"].lower().split()[0]
-        if _contains_token(ql, first_word):
-            return m
-    return None
-
-
-def _match_category(ql: str, medicines: list[dict[str, Any]]) -> str | None:
-    for cat in sorted({m["category"] for m in medicines}):
-        stem = cat.lower().rstrip("s")
-        if stem and stem in ql:
-            return cat
-    return None
-
-
-def _match_region(ql: str) -> str | None:
-    for reg in _REGIONS:
-        if _contains_token(ql, reg):
-            return reg
-    return None
-
 
 def _build_grounding_snapshot(
     *,
@@ -169,7 +71,7 @@ def _build_grounding_snapshot(
         f"- Medicines tracked: {len(medicines)} essential medicines.",
         f"- Stockout risk positions: {crit_count} Critical, {high_count} High, {mod_count} Moderate.",
         f"- Emergency Auto-Approval policy: {'ON' if policy.get('emergency_auto_approval') else 'OFF'}.",
-        f"- Active transfer proposals: {len([p for p in proposals if p['status'] != 'completed'])} pending/approved; completed transfers: {imp['completed_impact']['simulated_transfers_completed']}.",
+        f"- Active transfer proposals: {len([p for p in proposals if p['status'] in ACTIVE_TRANSFER_STATUSES])} pending/approved; completed transfers: {imp['completed_impact']['simulated_transfers_completed']}.",
         f"- Expiry rescue (45d): {exp['total_batches_flagged']} batches flagged, {exp['potential_rescuable_units']} units rescuable (est. ₹{exp['potential_value_saved_inr']:,.2f}).",
     ]
 
@@ -177,7 +79,7 @@ def _build_grounding_snapshot(
         fac_risks = [r for r in risks if r["facility_id"] == matched_fac["id"]]
         fac_risks.sort(key=lambda x: x["days_remaining"])
         lines.append(
-            f"\nMATCHED FACILITY ({_clean_facility_name(matched_fac['name'])}, {matched_fac['city']}, {matched_fac['state']}, Region: {matched_fac['region']}):"
+            f"\nMATCHED FACILITY ({clean_facility_name(matched_fac['name'])}, {matched_fac['city']}, {matched_fac['state']}, Region: {matched_fac['region']}):"
         )
         for r in fac_risks[:10]:
             lines.append(
@@ -192,13 +94,13 @@ def _build_grounding_snapshot(
         lines.append(f"\nMATCHED MEDICINE ({matched_med['generic_name']}, Total network stock: {total_stock} {unit}):")
         lines.append("  Lowest coverage facilities:")
         for r in med_risks[:5]:
-            lines.append(f"    - {_clean_facility_name(r['facility_name'])} ({r['city']}): {r['current_stock']} {r['unit']}, ~{r['days_remaining']}d left ({r['severity']})")
+            lines.append(f"    - {clean_facility_name(r['facility_name'])} ({r['city']}): {r['current_stock']} {r['unit']}, ~{r['days_remaining']}d left ({r['severity']})")
         surplus_med = [r for r in med_risks if (r["current_stock"] - r["predicted_consumption"] - r["safety_stock"]) >= 20]
         if surplus_med:
             lines.append("  Surplus donor facilities:")
             for r in sorted(surplus_med, key=lambda x: -(x["current_stock"] - x["predicted_consumption"] - x["safety_stock"]))[:4]:
                 avail = int(r["current_stock"] - r["predicted_consumption"] - r["safety_stock"])
-                lines.append(f"    - {_clean_facility_name(r['facility_name'])} ({r['city']}): {avail} {r['unit']} transferable surplus")
+                lines.append(f"    - {clean_facility_name(r['facility_name'])} ({r['city']}): {avail} {r['unit']} transferable surplus")
 
     if matched_region:
         reg_risks = [r for r in risks if r.get("region", "").lower() == matched_region.lower()]
@@ -213,7 +115,7 @@ def _build_grounding_snapshot(
     lines.append("\nTOP CRITICAL & HIGH RISKS:")
     for r in [x for x in risks if x["severity"] in ("critical", "high")][:10]:
         lines.append(
-            f"- [{r['severity'].upper()}] {_clean_facility_name(r['facility_name'])} ({r['city']}) | {r['medicine_name']}: "
+            f"- [{r['severity'].upper()}] {clean_facility_name(r['facility_name'])} ({r['city']}) | {r['medicine_name']}: "
             f"{r['current_stock']} {r['unit']}, ~{r['days_remaining']}d left, lead {r['supplier_lead_time_days']}d"
         )
 
@@ -221,7 +123,7 @@ def _build_grounding_snapshot(
     for p in proposals[:8]:
         lines.append(
             f"- [{p['status']}] {p['medicine_name']} ({p['proposed_quantity']} {p['unit']}): "
-            f"{_clean_facility_name(p['donor_facility_name'])} -> {_clean_facility_name(p['recipient_facility_name'])} ({p['distance_km']} km)"
+            f"{clean_facility_name(p['donor_facility_name'])} -> {clean_facility_name(p['recipient_facility_name'])} ({p['distance_km']} km)"
         )
 
     surplus_all = [
@@ -232,20 +134,20 @@ def _build_grounding_snapshot(
     surplus_all.sort(key=lambda x: -x[1])
     lines.append("\nTOP TRANSFERABLE SURPLUS:")
     for r, sur in surplus_all[:6]:
-        lines.append(f"- {_clean_facility_name(r['facility_name'])} ({r['city']}) | {r['medicine_name']}: {sur} {r['unit']} surplus")
+        lines.append(f"- {clean_facility_name(r['facility_name'])} ({r['city']}) | {r['medicine_name']}: {sur} {r['unit']} surplus")
 
     lines.append("\nTOP EXPIRY RESCUE BATCHES:")
     for b in exp["batches"][:5]:
-        rec_name = _clean_facility_name(b["recommended_recipient"]["facility_name"]) if b["recommended_recipient"] else "None"
+        rec_name = clean_facility_name(b["recommended_recipient"]["facility_name"]) if b["recommended_recipient"] else "None"
         lines.append(
-            f"- {b['medicine_name']} ({b['batch_number']}) at {_clean_facility_name(b['facility_name'])}: "
+            f"- {b['medicine_name']} ({b['batch_number']}) at {clean_facility_name(b['facility_name'])}: "
             f"{b['at_risk_wastage_units']} {b['unit']} at risk, expires in {b['days_to_expiry']}d, suggested recipient: {rec_name}"
         )
 
     lines.append("\nTOP PROCUREMENT RECOMMENDATIONS:")
     for r in proc["recommendations"][:6]:
         lines.append(
-            f"- [{r['priority'].upper()}] {_clean_facility_name(r['facility_name'])} | {r['medicine_name']}: "
+            f"- [{r['priority'].upper()}] {clean_facility_name(r['facility_name'])} | {r['medicine_name']}: "
             f"order {r['suggested_quantity']} {r['unit']} from {r['supplier_name']} (est. ₹{r.get('estimated_cost_inr', 0):,.2f})"
         )
 
@@ -262,16 +164,12 @@ def _query_gemini_with_fallbacks(
     *,
     question: str,
     grounding_snapshot: str,
+    keys: list[str],
+    model: str,
     history: list[dict[str, str]] | None = None,
     language: str = "en",
 ) -> str | None:
     """Query Gemini API using Primary -> Fallback 1 -> Fallback 2 key failover."""
-    key_chain, configured_model = _resolve_key_chain()
-    if not key_chain:
-        return None
-
-    import httpx
-
     lang_instruction = (
         "6. Respond completely in natural Hindi (Devanagari script), keeping official medicine/facility names clear."
         if language == "hi"
@@ -308,31 +206,7 @@ def _query_gemini_with_fallbacks(
         "generationConfig": {"temperature": 0.2, "maxOutputTokens": 900},
     }
 
-    models_to_try: list[str] = []
-    for m in (configured_model, "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-flash-latest"):
-        if m and m not in models_to_try:
-            models_to_try.append(m)
-
-    for model in models_to_try:
-        for api_key in key_chain:
-            try:
-                resp = httpx.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                    headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                    json=payload,
-                    timeout=10.0,
-                )
-                if resp.status_code == 200:
-                    data = resp.json()
-                    candidates = data.get("candidates") or []
-                    parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
-                    text = "".join(str(p.get("text", "")) for p in parts).strip()
-                    if text:
-                        return text
-            except Exception:
-                continue
-
-    return None
+    return next(candidate_texts(payload, keys, model), None)
 
 
 def answer_copilot_query(
@@ -344,7 +218,7 @@ def answer_copilot_query(
     """Answer user supply-chain questions strictly grounded in live backend intelligence."""
     q = question.strip()
     ql = q.lower()
-    horizon = _extract_horizon(q, default_horizon)
+    horizon = extract_horizon(q, default_horizon)
 
     risks = evaluate_network_risk(horizon_days=horizon)
     db = get_db()
@@ -353,15 +227,15 @@ def answer_copilot_query(
         medicines = [dict(r) for r in conn.execute("SELECT id, generic_name, category, unit FROM medicines").fetchall()]
         active_alerts = [dict(r) for r in conn.execute("SELECT id, severity, category, title, message, status FROM alerts WHERE status != 'resolved' ORDER BY created_at DESC LIMIT 8").fetchall()]
 
-    matched_fac = _match_facility(ql, facilities)
-    matched_med = _match_medicine(ql, medicines)
-    matched_cat = _match_category(ql, medicines)
-    matched_region = _match_region(ql)
+    matched_fac = match_facility(ql, facilities)
+    matched_med = match_medicine(ql, medicines)
+    matched_cat = match_category(ql, medicines)
+    matched_region = match_region(ql)
 
     citations: list[dict[str, Any]] = []
     intent = "stockout_risks"
 
-    has_greeting = any(_contains_token(ql, g) for g in ("hi", "hello", "hey", "help", "who are you", "what can you do", "good morning", "good afternoon", "good evening"))
+    has_greeting = any(contains_token(ql, g) for g in ("hi", "hello", "hey", "help", "who are you", "what can you do", "good morning", "good afternoon", "good evening"))
     asks_supply_topic = any(
         w in ql
         for w in (
@@ -382,7 +256,7 @@ def answer_copilot_query(
     if has_greeting and not asks_supply_topic:
         intent = "greeting_or_help"
         proposals = list_proposals(limit=20)
-        pending_props = [p for p in proposals if p["status"] != "completed"]
+        pending_props = [p for p in proposals if p["status"] in ACTIVE_TRANSFER_STATUSES]
         crit_count = sum(1 for r in risks if r["severity"] == "critical")
         high_count = sum(1 for r in risks if r["severity"] == "high")
         answer = (
@@ -408,7 +282,7 @@ def answer_copilot_query(
         lines = []
         for r in top:
             lines.append(
-                f"• {_clean_facility_name(r['facility_name'])} — {r['medicine_name']}: {r['severity'].upper()} risk "
+                f"• {clean_facility_name(r['facility_name'])} — {r['medicine_name']}: {r['severity'].upper()} risk "
                 f"({r['current_stock']} {r['unit']} usable, ~{r['days_remaining']} days remaining, "
                 f"safety stock {r['safety_stock']} {r['unit']}, lead time {r['supplier_lead_time_days']} days). "
                 f"Reason: {r['contributing_factors'][0]} Confidence: {r['confidence_level']} ({r['confidence_score']}/100)."
@@ -431,10 +305,10 @@ def answer_copilot_query(
         exp = analyze_expiry_rescue(within_days=45)
         top_batches = exp["batches"][:5]
         lines = [
-            f"• {b['medicine_name']} batch {b['batch_number']} at {_clean_facility_name(b['facility_name'])}: "
+            f"• {b['medicine_name']} batch {b['batch_number']} at {clean_facility_name(b['facility_name'])}: "
             f"{b['at_risk_wastage_units']} {b['unit']} at wastage risk (expires in {b['days_to_expiry']} days). "
             + (
-                f"Transferring {b['potential_rescue_units']} {b['unit']} to {_clean_facility_name(b['recommended_recipient']['facility_name'])} could save ₹{b['potential_value_saved_inr']:,.2f}."
+                f"Transferring {b['potential_rescue_units']} {b['unit']} to {clean_facility_name(b['recommended_recipient']['facility_name'])} could save ₹{b['potential_value_saved_inr']:,.2f}."
                 if b["recommended_recipient"]
                 else "No eligible nearby recipient identified yet."
             )
@@ -454,7 +328,7 @@ def answer_copilot_query(
         surplus_list = [
             {
                 "facility_id": r["facility_id"],
-                "facility_name": _clean_facility_name(r["facility_name"]),
+                "facility_name": clean_facility_name(r["facility_name"]),
                 "city": r["city"],
                 "medicine_id": r["medicine_id"],
                 "medicine_name": r["medicine_name"],
@@ -465,6 +339,7 @@ def answer_copilot_query(
             }
             for r in risks
             if (r["current_stock"] - r["predicted_consumption"] - r["safety_stock"]) >= 20
+            and (not matched_fac or r["facility_id"] == matched_fac["id"])
             and (not matched_med or r["medicine_id"] == matched_med["id"])
             and (not matched_cat or r["category"].lower() == matched_cat.lower())
             and (not matched_region or r.get("region", "").lower() == matched_region.lower())
@@ -492,7 +367,7 @@ def answer_copilot_query(
             and (not matched_med or r["medicine_id"] == matched_med["id"])
         ][:6]
         lines = [
-            f"• [{r['priority'].upper()}] {_clean_facility_name(r['facility_name'])} — {r['medicine_name']}: "
+            f"• [{r['priority'].upper()}] {clean_facility_name(r['facility_name'])} — {r['medicine_name']}: "
             f"Suggested order {r['suggested_quantity']} {r['unit']} from {r['supplier_name']} "
             f"(lead time {r['supplier_lead_time_days']}d, net position {r['net_position']} < ROP {r['reorder_point']})."
             for r in recs
@@ -531,17 +406,17 @@ def answer_copilot_query(
             if (not matched_fac or p["donor_facility_id"] == matched_fac["id"] or p["recipient_facility_id"] == matched_fac["id"])
             and (not matched_med or p["medicine_id"] == matched_med["id"])
         ]
-        active = [p for p in filtered_props if p["status"] != "completed"]
+        active = [p for p in filtered_props if p["status"] in ACTIVE_TRANSFER_STATUSES]
         top = (active or filtered_props)[:6]
         lines = [
             f"• [{p['status'].replace('_', ' ').upper()}] {p['medicine_name']} ({p['proposed_quantity']} {p['unit']}): "
-            f"{_clean_facility_name(p['donor_facility_name'])} → {_clean_facility_name(p['recipient_facility_name'])} ({p['distance_km']} km)."
+            f"{clean_facility_name(p['donor_facility_name'])} → {clean_facility_name(p['recipient_facility_name'])} ({p['distance_km']} km)."
             for p in top
         ]
         for p in top:
             citations.append({"type": "transfer_proposal", "proposal_id": p["id"], "status": p["status"]})
         answer = (
-            f"Transfer Queue ({len(active)} active, {len(filtered_props) - len(active)} completed):\n"
+            f"Transfer Queue ({len(active)} active of {len(filtered_props)} shown):\n"
             + ("\n".join(lines) if lines else "No transfer proposals match that filter.")
         )
 
@@ -586,7 +461,7 @@ def answer_copilot_query(
             filtered = [r for r in filtered if r["days_remaining"] <= 3.5 or r["severity"] == "critical"]
         top = filtered[:6]
         lines = [
-            f"• [{r['severity'].upper()}] {_clean_facility_name(r['facility_name'])} ({r['city']}) — {r['medicine_name']}: "
+            f"• [{r['severity'].upper()}] {clean_facility_name(r['facility_name'])} ({r['city']}) — {r['medicine_name']}: "
             f"{r['current_stock']} {r['unit']} usable (~{r['days_remaining']} days left vs {r['supplier_lead_time_days']}d lead time; confidence {r['confidence_level']})."
             for r in top
         ]
@@ -599,47 +474,12 @@ def answer_copilot_query(
             + ("\n".join(lines) if lines else "No critical or high stockout risks match your filter.")
         )
 
-    elif matched_fac or matched_region or any(w in ql for w in ("facility", "facilities", "hospital", "hospitals", "clinic", "chc", "phc", "depot", "region")):
-        intent = "facility_status"
-        if matched_fac:
-            fac_risks = sorted([r for r in risks if r["facility_id"] == matched_fac["id"]], key=lambda x: x["days_remaining"])
-            crit_f = sum(1 for r in fac_risks if r["severity"] == "critical")
-            high_f = sum(1 for r in fac_risks if r["severity"] == "high")
-            top = fac_risks[:6]
-            lines = [
-                f"• [{r['severity'].upper()}] {r['medicine_name']}: {r['current_stock']} {r['unit']} usable (~{r['days_remaining']}d remaining, safety stock {r['safety_stock']})."
-                for r in top
-            ]
-            for r in top:
-                citations.append({"type": "facility_stock", "facility_id": r["facility_id"], "medicine_id": r["medicine_id"], "severity": r["severity"]})
-            answer = (
-                f"{_clean_facility_name(matched_fac['name'])} ({matched_fac['facility_type']}, {matched_fac['city']}, {matched_fac['state']}, {matched_fac['region']} Zone) — "
-                f"Cold chain: {'Yes' if matched_fac['has_cold_chain'] else 'No'}, Daily patients: {matched_fac['daily_patient_load']}.\n"
-                f"Risk profile ({horizon}d): {crit_f} critical, {high_f} high-risk medicines.\n"
-                + ("\n".join(lines) if lines else "All tracked medicines are healthy.")
-            )
-        else:
-            scoped_facs = [f for f in facilities if not matched_region or f["region"].lower() == matched_region.lower()]
-            fac_status_lines = []
-            for f in scoped_facs:
-                fr = [r for r in risks if r["facility_id"] == f["id"]]
-                c = sum(1 for r in fr if r["severity"] == "critical")
-                h = sum(1 for r in fr if r["severity"] == "high")
-                if c > 0 or h > 0:
-                    fac_status_lines.append((c, h, f"• {_clean_facility_name(f['name'])} ({f['city']}, {f['region']}): {c} critical, {h} high risk."))
-                    citations.append({"type": "facility", "facility_id": f["id"], "critical": c, "high": h})
-            fac_status_lines.sort(key=lambda x: (-x[0], -x[1]))
-            region_label = f"{matched_region} region" if matched_region else "network"
-            answer = (
-                f"Facility Status ({len(scoped_facs)} facilities in {region_label}; {len(fac_status_lines)} needing attention):\n"
-                + ("\n".join(x[2] for x in fac_status_lines[:6]) if fac_status_lines else "All facilities in this scope are currently healthy.")
-            )
-
-    elif matched_med or matched_cat or any(w in ql for w in ("stock", "inventory", "how much", "available", "balance", "medicine", "medicines", "drug", "catalog")):
+    elif matched_med or matched_cat or (not (matched_fac or matched_region) and any(w in ql for w in ("stock", "inventory", "how much", "available", "balance", "medicine", "medicines", "drug", "catalog"))):
         intent = "medicine_stock"
         med_risks = [
             r for r in risks
-            if (not matched_med or r["medicine_id"] == matched_med["id"])
+            if (not matched_fac or r["facility_id"] == matched_fac["id"])
+            and (not matched_med or r["medicine_id"] == matched_med["id"])
             and (not matched_cat or r["category"].lower() == matched_cat.lower())
             and (not matched_region or r.get("region", "").lower() == matched_region.lower())
         ]
@@ -649,7 +489,7 @@ def answer_copilot_query(
             unit = med_risks[0]["unit"] if med_risks else "units"
             low_items = med_risks[:4]
             lines = [
-                f"• [{r['severity'].upper()}] {_clean_facility_name(r['facility_name'])} ({r['city']}): {r['current_stock']} {r['unit']} (~{r['days_remaining']}d remaining)"
+                f"• [{r['severity'].upper()}] {clean_facility_name(r['facility_name'])} ({r['city']}): {r['current_stock']} {r['unit']} (~{r['days_remaining']}d remaining)"
                 for r in low_items
             ]
             for r in low_items:
@@ -668,15 +508,51 @@ def answer_copilot_query(
                 f"Network Inventory tracks {len(medicines)} essential medicines across {len(cats)} categories ({', '.join(cats[:6])}, ...).\n"
                 f"Lowest-coverage items right now:\n"
                 + "\n".join(
-                    f"• {r['medicine_name']} at {_clean_facility_name(r['facility_name'])}: {r['current_stock']} {r['unit']} (~{r['days_remaining']}d left)"
+                    f"• {r['medicine_name']} at {clean_facility_name(r['facility_name'])}: {r['current_stock']} {r['unit']} (~{r['days_remaining']}d left)"
                     for r in crit_items
                 )
+            )
+
+    elif matched_fac or matched_region or any(w in ql for w in ("facility", "facilities", "hospital", "hospitals", "clinic", "chc", "phc", "depot", "region")):
+        intent = "facility_status"
+        if matched_fac:
+            fac_risks = sorted([r for r in risks if r["facility_id"] == matched_fac["id"]], key=lambda x: x["days_remaining"])
+            crit_f = sum(1 for r in fac_risks if r["severity"] == "critical")
+            high_f = sum(1 for r in fac_risks if r["severity"] == "high")
+            top = fac_risks[:6]
+            lines = [
+                f"• [{r['severity'].upper()}] {r['medicine_name']}: {r['current_stock']} {r['unit']} usable (~{r['days_remaining']}d remaining, safety stock {r['safety_stock']})."
+                for r in top
+            ]
+            for r in top:
+                citations.append({"type": "facility_stock", "facility_id": r["facility_id"], "medicine_id": r["medicine_id"], "severity": r["severity"]})
+            answer = (
+                f"{clean_facility_name(matched_fac['name'])} ({matched_fac['facility_type']}, {matched_fac['city']}, {matched_fac['state']}, {matched_fac['region']} Zone) — "
+                f"Cold chain: {'Yes' if matched_fac['has_cold_chain'] else 'No'}, Daily patients: {matched_fac['daily_patient_load']}.\n"
+                f"Risk profile ({horizon}d): {crit_f} critical, {high_f} high-risk medicines.\n"
+                + ("\n".join(lines) if lines else "All tracked medicines are healthy.")
+            )
+        else:
+            scoped_facs = [f for f in facilities if not matched_region or f["region"].lower() == matched_region.lower()]
+            fac_status_lines = []
+            for f in scoped_facs:
+                fr = [r for r in risks if r["facility_id"] == f["id"]]
+                c = sum(1 for r in fr if r["severity"] == "critical")
+                h = sum(1 for r in fr if r["severity"] == "high")
+                if c > 0 or h > 0:
+                    fac_status_lines.append((c, h, f"• {clean_facility_name(f['name'])} ({f['city']}, {f['region']}): {c} critical, {h} high risk."))
+                    citations.append({"type": "facility", "facility_id": f["id"], "critical": c, "high": h})
+            fac_status_lines.sort(key=lambda x: (-x[0], -x[1]))
+            region_label = f"{matched_region} region" if matched_region else "network"
+            answer = (
+                f"Facility Status ({len(scoped_facs)} facilities in {region_label}; {len(fac_status_lines)} needing attention):\n"
+                + ("\n".join(x[2] for x in fac_status_lines[:6]) if fac_status_lines else "All facilities in this scope are currently healthy.")
             )
 
     elif any(w in ql for w in ("overview", "health", "summary", "status", "dashboard", "report", "network")):
         intent = "network_overview"
         proposals = list_proposals(limit=30)
-        pending_props = [p for p in proposals if p["status"] != "completed"]
+        pending_props = [p for p in proposals if p["status"] in ACTIVE_TRANSFER_STATUSES]
         exp = analyze_expiry_rescue(within_days=30)
         crit_facs = len({r["facility_id"] for r in risks if r["severity"] == "critical"})
         crit_count = sum(1 for r in risks if r["severity"] == "critical")
@@ -694,7 +570,7 @@ def answer_copilot_query(
         intent = "general_clarification"
         crit_count = sum(1 for r in risks if r["severity"] == "critical")
         proposals = list_proposals(limit=20)
-        pending_props = [p for p in proposals if p["status"] != "completed"]
+        pending_props = [p for p in proposals if p["status"] in ACTIVE_TRANSFER_STATUSES]
         answer = (
             f"I'm MediFlow Copilot — I specialize in MediSync AI's live healthcare supply network "
             f"(medicine stock, shortage predictions, surplus transfers, near-expiry rescue, and procurement).\n\n"
@@ -707,23 +583,28 @@ def answer_copilot_query(
         )
         citations.append({"type": "network_summary", "facilities": len(facilities), "critical": crit_count})
 
-    snapshot = _build_grounding_snapshot(
-        horizon=horizon,
-        risks=risks,
-        facilities=facilities,
-        medicines=medicines,
-        matched_fac=matched_fac,
-        matched_med=matched_med,
-        matched_cat=matched_cat,
-        matched_region=matched_region,
-        deterministic_summary=answer,
-    )
-    llm_text = _query_gemini_with_fallbacks(
-        question=q,
-        grounding_snapshot=snapshot,
-        history=history,
-        language=language,
-    )
+    keys, model = resolve_key_chain()
+    llm_text = None
+    if keys:
+        snapshot = _build_grounding_snapshot(
+            horizon=horizon,
+            risks=risks,
+            facilities=facilities,
+            medicines=medicines,
+            matched_fac=matched_fac,
+            matched_med=matched_med,
+            matched_cat=matched_cat,
+            matched_region=matched_region,
+            deterministic_summary=answer,
+        )
+        llm_text = _query_gemini_with_fallbacks(
+            keys=keys,
+            model=model,
+            question=q,
+            grounding_snapshot=snapshot,
+            history=history,
+            language=language,
+        )
 
     return {
         "question": q,

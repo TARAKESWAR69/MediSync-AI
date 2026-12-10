@@ -7,15 +7,16 @@ from typing import Any
 
 from app.auth.rbac import AuthenticatedUser
 from app.db.connection import get_db
-from app.services.copilot import _clean_facility_name, _resolve_key_chain
-from app.services.redistribution import generate_redistribution_proposals
+from app.services.copilot_query import clean_facility_name
+from app.services.gemini import candidate_texts, resolve_key_chain
+from app.services.redistribution import ACTIVE_TRANSFER_STATUSES, generate_redistribution_proposals
 
 
 _AI_BRIEF_CACHE: dict[tuple[str, int, str, int, str], dict[str, Any]] = {}
 
 
 def _short_facility(name: str) -> str:
-    return _clean_facility_name(name).split(" - ")[0].strip()
+    return clean_facility_name(name).split(" - ")[0].strip()
 
 
 def _serialize_risk_item(r: dict[str, Any]) -> dict[str, Any]:
@@ -90,11 +91,10 @@ def build_dashboard_intelligence(
         "total_monitored": len(scoped_risks),
     }
 
-    active_statuses = {"pending", "approved", "auto_approved", "in_transit"}
     scoped_proposals = [
         p
         for p in proposals
-        if p["status"] in active_statuses
+        if p["status"] in ACTIVE_TRANSFER_STATUSES
         and (
             user.role != "hospital_admin"
             or not user.facility_id
@@ -447,11 +447,9 @@ def generate_dashboard_ai_brief(
         return _AI_BRIEF_CACHE[cache_key]
 
     det_brief = intelligence["ai_brief"]
-    key_chain, configured_model = _resolve_key_chain()
+    key_chain, configured_model = resolve_key_chain()
     if not key_chain:
         return det_brief
-
-    import httpx
 
     att = intelligence["immediate_attention"]
     short_now = intelligence["shortage_outlook"]["immediate_shortages"][:5]
@@ -503,67 +501,46 @@ def generate_dashboard_ai_brief(
         "generationConfig": {"temperature": 0.15, "maxOutputTokens": 650},
     }
 
-    models_to_try: list[str] = []
-    for m in (configured_model, "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-flash-latest"):
-        if m and m not in models_to_try:
-            models_to_try.append(m)
+    for raw_text in candidate_texts(payload, key_chain, configured_model):
+        parsed = _extract_json_block(raw_text)
+        if parsed and all(
+            isinstance(parsed.get(k), str) and parsed[k].strip()
+            for k in (
+                "verdict_headline",
+                "shortages_now_and_upcoming",
+                "inventory_status_summary",
+                "redistribution_guidance",
+            )
+        ) and isinstance(parsed.get("top_actions", []), list):
+            med_tokens = {
+                m.split()[0].lower()
+                for x in (short_now + short_soon + low_inv + redist)
+                for m in [str(x.get("medicine_name", ""))]
+                if m
+            }
+            short_txt = _one_sentence(str(parsed["shortages_now_and_upcoming"]))
+            inv_txt = _one_sentence(str(parsed["inventory_status_summary"]))
+            redist_txt = _one_sentence(str(parsed["redistribution_guidance"]))
 
-    for model in models_to_try:
-        for api_key in key_chain:
-            try:
-                resp = httpx.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                    headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                    json=payload,
-                    timeout=8.0,
-                )
-                if resp.status_code == 200:
-                    data = resp.json()
-                    candidates = data.get("candidates") or []
-                    parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
-                    raw_text = "".join(str(p.get("text", "")) for p in parts).strip()
-                    parsed = _extract_json_block(raw_text)
-                    if parsed and all(
-                        k in parsed
-                        for k in (
-                            "verdict_headline",
-                            "shortages_now_and_upcoming",
-                            "inventory_status_summary",
-                            "redistribution_guidance",
-                        )
-                    ):
-                        med_tokens = {
-                            m.split()[0].lower()
-                            for x in (short_now + short_soon + low_inv + redist)
-                            for m in [str(x.get("medicine_name", ""))]
-                            if m
-                        }
-                        short_txt = _one_sentence(str(parsed["shortages_now_and_upcoming"]))
-                        inv_txt = _one_sentence(str(parsed["inventory_status_summary"]))
-                        redist_txt = _one_sentence(str(parsed["redistribution_guidance"]))
+            if (short_now or short_soon) and not any(tok in short_txt.lower() for tok in med_tokens):
+                short_txt = det_brief["shortages_now_and_upcoming"]
+            if low_inv and not any(tok in inv_txt.lower() for tok in med_tokens):
+                inv_txt = det_brief["inventory_status_summary"]
+            if redist and not any(tok in redist_txt.lower() for tok in med_tokens):
+                redist_txt = det_brief["redistribution_guidance"]
 
-                        if (short_now or short_soon) and not any(tok in short_txt.lower() for tok in med_tokens):
-                            short_txt = det_brief["shortages_now_and_upcoming"]
-                        if low_inv and not any(tok in inv_txt.lower() for tok in med_tokens):
-                            inv_txt = det_brief["inventory_status_summary"]
-                        if redist and not any(tok in redist_txt.lower() for tok in med_tokens):
-                            redist_txt = det_brief["redistribution_guidance"]
-
-                        result = {
-                            "needs_immediate_attention": att["needs_immediate_attention"],
-                            "urgency_level": att["urgency_level"],
-                            "verdict_headline": _one_sentence(str(parsed["verdict_headline"])),
-                            "shortages_now_and_upcoming": short_txt,
-                            "inventory_status_summary": inv_txt,
-                            "redistribution_guidance": redist_txt,
-                            "top_actions": [
-                                _one_sentence(str(a)) for a in (parsed.get("top_actions") or det_brief["top_actions"])[:3]
-                            ],
-                            "mode": "gemini_grounded",
-                        }
-                        _AI_BRIEF_CACHE[cache_key] = result
-                        return result
-            except Exception:
-                continue
-
+            result = {
+                "needs_immediate_attention": att["needs_immediate_attention"],
+                "urgency_level": att["urgency_level"],
+                "verdict_headline": _one_sentence(str(parsed["verdict_headline"])),
+                "shortages_now_and_upcoming": short_txt,
+                "inventory_status_summary": inv_txt,
+                "redistribution_guidance": redist_txt,
+                "top_actions": [
+                    _one_sentence(str(a)) for a in (parsed.get("top_actions") or det_brief["top_actions"])[:3]
+                ],
+                "mode": "gemini_grounded",
+            }
+            _AI_BRIEF_CACHE[cache_key] = result
+            return result
     return det_brief
