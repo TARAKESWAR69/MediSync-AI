@@ -1,6 +1,8 @@
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import App from "../App";
+import { AuthProvider } from "../context/AuthContext";
 import { MediFlowCopilot } from "../components/copilot/MediFlowCopilot";
 import { NetworkMap, type NetworkNode } from "../components/map/NetworkMap";
 import { CapsuleLoader } from "../components/ui/CapsuleLoader";
@@ -121,6 +123,36 @@ describe("MediSync AI Direct Entry, Formatting & 5-Section UX", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.restoreAllMocks();
+  });
+
+  it("coalesces session bootstrap under React StrictMode to one demo login request", async () => {
+    const testUser = {
+      id: "usr-admin-01",
+      username: "admin_ananya",
+      full_name: "Dr. Ananya Sharma",
+      email: "ananya@medisync.demo",
+      role: "network_admin",
+      role_label: "Network Administrator",
+      facility_id: null,
+      facility_name: null,
+      is_demo_account: true,
+      permissions: ["overview:read"],
+    };
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => ({
+      ok: true,
+      json: async () => ({ access_token: "strict-mode-token", user: testUser }),
+    }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    render(
+      <StrictMode>
+        <AuthProvider><div>Session probe</div></AuthProvider>
+      </StrictMode>
+    );
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain("/api/auth/demo-login");
   });
 
   it("formats Indian Rupees, DD MMM YYYY dates, shelf life, and understandable medicine quantities", () => {

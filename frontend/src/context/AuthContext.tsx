@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { ApiError, apiGet, apiPost, getStoredToken, setStoredToken } from "../lib/api";
 import type { UserProfile } from "../types/api";
 import { storageGet, storageRemove, storageSet } from "../lib/storage";
@@ -44,41 +44,51 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(() => getStoredToken() ? getCachedUser() : null);
   const [loading, setLoading] = useState(() => !getStoredToken() || !getCachedUser());
   const [error, setError] = useState<string | null>(null);
+  const bootstrapRequestRef = useRef<Promise<void> | null>(null);
 
-  const bootstrapSession = async () => {
-    if (!user) setLoading(true);
-    setError(null);
-    const token = getStoredToken();
-    if (token) {
-      try {
-        const res = await apiGet<UserProfile>("/api/auth/me");
-        setUser(res.data);
-        storageSet(USER_CACHE_KEY, JSON.stringify(res.data));
-        setLoading(false);
-        return;
-      } catch (err) {
-        if (err instanceof ApiError && err.status !== 401 && err.status !== 403) {
+  const bootstrapSession = () => {
+    if (bootstrapRequestRef.current) return bootstrapRequestRef.current;
+    const request = (async () => {
+      if (!user) setLoading(true);
+      setError(null);
+      const token = getStoredToken();
+      if (token) {
+        try {
+          const res = await apiGet<UserProfile>("/api/auth/me");
+          setUser(res.data);
+          storageSet(USER_CACHE_KEY, JSON.stringify(res.data));
           setLoading(false);
           return;
+        } catch (err) {
+          if (err instanceof ApiError && err.status !== 401 && err.status !== 403) {
+            setLoading(false);
+            return;
+          }
+          setStoredToken(null);
+          storageRemove(USER_CACHE_KEY);
+          setUser(null);
         }
-        setStoredToken(null);
-        storageRemove(USER_CACHE_KEY);
-        setUser(null);
       }
-    }
-    try {
-      const lastUser = storageGet("medisync_ai_role_user") || "admin_ananya";
-      const res = await apiPost<{ access_token: string; user: UserProfile }>("/api/auth/demo-login", {
-        username: lastUser,
-      });
-      setStoredToken(res.access_token);
-      setUser(res.user);
-      storageSet(USER_CACHE_KEY, JSON.stringify(res.user));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not connect to MediSync AI backend.");
-    } finally {
-      setLoading(false);
-    }
+      try {
+        const lastUser = storageGet("medisync_ai_role_user") || "admin_ananya";
+        const res = await apiPost<{ access_token: string; user: UserProfile }>("/api/auth/demo-login", {
+          username: lastUser,
+        });
+        setStoredToken(res.access_token);
+        setUser(res.user);
+        storageSet(USER_CACHE_KEY, JSON.stringify(res.user));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not connect to MediSync AI backend.");
+      } finally {
+        setLoading(false);
+      }
+    })();
+    bootstrapRequestRef.current = request;
+    const clearRequest = () => {
+      if (bootstrapRequestRef.current === request) bootstrapRequestRef.current = null;
+    };
+    void request.then(clearRequest, clearRequest);
+    return request;
   };
 
   useEffect(() => {
