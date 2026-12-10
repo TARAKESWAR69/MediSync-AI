@@ -1,20 +1,19 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MotionConfig } from "framer-motion";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { I18nProvider, useI18n } from "./i18n";
-import { apiGet, apiPost, invalidateApiCache } from "./lib/api";
+import { apiGet, apiPost, invalidateApiCache, prefetchApiGet } from "./lib/api";
 import type { DemoStatus, DemoTourFocus, MoreSubSection, NavSection } from "./types/api";
 import { AppShell } from "./components/layout/AppShell";
 import { AmbientBotanicalBackground } from "./components/layout/AmbientBotanicalBackground";
 import { DemoBanner } from "./components/layout/DemoBanner";
-import { ErrorBanner, LoadingState, SectionLoadingSkeleton } from "./components/ui/Primitives";
+import { ErrorBanner, LoadingState } from "./components/ui/Primitives";
 import { OverviewPage } from "./pages/OverviewPage";
-
-const InventoryPage = lazy(() => import("./pages/InventoryPage").then((m) => ({ default: m.InventoryPage })));
-const ShortagesPage = lazy(() => import("./pages/ShortagesPage").then((m) => ({ default: m.ShortagesPage })));
-const TransfersPage = lazy(() => import("./pages/TransfersPage").then((m) => ({ default: m.TransfersPage })));
-const MorePage = lazy(() => import("./pages/MorePage").then((m) => ({ default: m.MorePage })));
+import { InventoryPage } from "./pages/InventoryPage";
+import { ShortagesPage } from "./pages/ShortagesPage";
+import { TransfersPage } from "./pages/TransfersPage";
+import { MorePage } from "./pages/MorePage";
 
 function WorkspaceShell() {
   const { user, loading, error, retrySession } = useAuth();
@@ -36,6 +35,35 @@ function WorkspaceShell() {
   const demoStepSyncTimerRef = useRef<number | null>(null);
   const [shortageTarget, setShortageTarget] = useState<{ medicineId: string; facilityId?: string } | null>(null);
   const [inventoryTarget, setInventoryTarget] = useState<{ medicineName: string; facilityName?: string } | null>(null);
+  const userId = user?.id ?? null;
+  const userRole = user?.role ?? null;
+  const userFacilityId = user?.facility_id ?? null;
+
+  useEffect(() => {
+    if (!userId) return;
+    setVisitedSections(new Set<NavSection>(["overview", section]));
+    const timer = window.setTimeout(() => {
+      const invFacFilter =
+        userRole === "pharmacist" && userFacilityId
+          ? `&facility_id=${encodeURIComponent(userFacilityId)}`
+          : "";
+      const radarFacFilter =
+        userRole === "hospital_admin" && userFacilityId
+          ? `&facility_id=${encodeURIComponent(userFacilityId)}`
+          : "";
+      void Promise.all([
+        prefetchApiGet(`/api/inventory/balances?limit=80${invFacFilter}`),
+        prefetchApiGet(`/api/procurement/expiry-rescue?within_days=60`),
+        prefetchApiGet(`/api/inventory/movements?limit=25`),
+        prefetchApiGet(`/api/inventory/data-quality`),
+        prefetchApiGet(`/api/intelligence/crisis-radar?horizon_days=${horizonDays}&limit=100${radarFacFilter}`),
+        prefetchApiGet(`/api/redistribution/proposals`),
+        prefetchApiGet(`/api/redistribution/transfers`),
+        prefetchApiGet(`/api/admin/settings`),
+      ]);
+    }, 20);
+    return () => window.clearTimeout(timer);
+  }, [userId, userRole, userFacilityId, horizonDays, refreshKey]);
 
   const demoTourFocus: DemoTourFocus | null =
     demoPanelOpen && demoStatus && demoStatus.is_active && demoStatus.current_step >= 1
@@ -68,28 +96,6 @@ function WorkspaceShell() {
       window.clearTimeout(demoStepSyncTimerRef.current);
     }
   }, []);
-
-  useEffect(() => {
-    if (!user) return;
-    const preloadPages = () => {
-      void Promise.allSettled([
-        import("./pages/InventoryPage"),
-        import("./pages/ShortagesPage"),
-        import("./pages/TransfersPage"),
-        import("./pages/MorePage"),
-      ]);
-    };
-    const idleWindow = window as Window & {
-      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
-      cancelIdleCallback?: (handle: number) => void;
-    };
-    if (idleWindow.requestIdleCallback) {
-      const idleId = idleWindow.requestIdleCallback(preloadPages, { timeout: 1800 });
-      return () => idleWindow.cancelIdleCallback?.(idleId);
-    }
-    const timeoutId = window.setTimeout(preloadPages, 1200);
-    return () => window.clearTimeout(timeoutId);
-  }, [user?.id]);
 
   if (loading) {
     return (
@@ -276,7 +282,6 @@ function WorkspaceShell() {
         />
       )}
 
-      <Suspense fallback={<SectionLoadingSkeleton label={t.common.loading} />}>
       <div key={user.id}>
         <div className={section === "overview" ? "block" : "hidden"} aria-hidden={section !== "overview"}>
           <OverviewPage
@@ -358,7 +363,6 @@ function WorkspaceShell() {
           </div>
         )}
       </div>
-      </Suspense>
     </AppShell>
   );
 }
@@ -376,3 +380,4 @@ export default function App() {
     </MotionConfig>
   );
 }
+
