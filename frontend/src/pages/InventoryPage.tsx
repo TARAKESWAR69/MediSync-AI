@@ -477,6 +477,7 @@ export function InventoryPage({
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-[var(--text-secondary)]" />
             <input
               type="text"
+              aria-label={t.common.search}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);

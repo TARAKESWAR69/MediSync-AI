@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Bell,
@@ -8,7 +7,6 @@ import {
   FileBarChart2,
   FileText,
   Loader2,
-  Lock,
   MapPin,
   PackageCheck,
   Settings,
@@ -16,19 +14,23 @@ import {
   ShoppingCart,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
-import { useI18n, type LanguageCode } from "../i18n";
+import { useI18n } from "../i18n";
 import { apiGet, apiPost, getCachedApiData } from "../lib/api";
 import {
   cleanFacilityName,
   formatIndianDate,
-  formatIndianDateTime,
   formatINR,
   formatQty,
-  humanizeAuditAction,
 } from "../lib/utils";
 import type { AlertItem, ImpactMetrics, MoreSubSection, NavSection } from "../types/api";
 import { NetworkMap, type NetworkLink, type NetworkNode } from "../components/map/NetworkMap";
+import {
+  AdminSection,
+  SettingsSection,
+  type AuditEntry,
+  type PolicyState,
+} from "../components/more/AdminSection";
+import { ReportsSection } from "../components/more/ReportsSection";
 import { AlertCard } from "../components/ui/AlertCard";
 import {
   AlertActionToast,
@@ -90,21 +92,6 @@ interface ProcurementPayload {
   open_orders?: PurchaseOrderRecord[];
 }
 
-interface PolicyState {
-  emergency_auto_approval: boolean;
-  auto_approval_max_units: number;
-  min_transfer_shelf_life_days: number;
-  safety_boundary: string;
-}
-
-interface AuditEntry {
-  id: string;
-  username: string;
-  action: string;
-  reason: string;
-  created_at: string;
-}
-
 export function MorePage({
   activeSub,
   onSelectSub,
@@ -127,8 +114,7 @@ export function MorePage({
   onNavigateTarget?: (sec: NavSection, subTab?: "stock" | "expiry" | "quality") => void;
 }) {
   const { hasPermission, user } = useAuth();
-  const { dark, toggleDark } = useTheme();
-  const { lang, setLang, t } = useI18n();
+  const { t } = useI18n();
 
   const topologyPath = `/api/network/topology?horizon_days=${horizonDays}`;
   const overviewPath = `/api/overview?horizon_days=${horizonDays}`;
@@ -700,144 +686,7 @@ export function MorePage({
         );
       })()}
 
-      {activeSub === "reports" && impact && (() => {
-        const netSavings = impact.completed_impact.net_simulated_savings_inr;
-        const isNegativeNet = netSavings < 0;
-        const breakdownRows = impact.completed_transfers_breakdown || [];
-        return (
-          <div className="space-y-5">
-            <div>
-              <h2 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
-                Savings &amp; Impact
-              </h2>
-              <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Financial value preserved through inter-facility transfers and prevented stockouts.
-              </p>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Card className="p-5 sm:col-span-2 lg:col-span-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-xs text-[var(--text-secondary)]">Net savings from completed workflows</p>
-                  {isNegativeNet && (
-                    <span className="inline-flex items-center rounded-full bg-[#FCEAEA] px-2 py-0.5 text-[11px] font-semibold text-[#DC2626] dark:bg-red-950/60 dark:text-red-400">
-                      Net Cost Impact
-                    </span>
-                  )}
-                </div>
-                <p
-                  className={`mt-1.5 text-2xl font-bold tabular-nums ${
-                    isNegativeNet
-                      ? "text-[#DC2626] dark:text-red-400"
-                      : "text-[#059669] dark:text-emerald-400"
-                  }`}
-                >
-                  {formatINR(netSavings, true)}
-                </p>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">{impact.formulas.net_simulated_savings}</p>
-              </Card>
-              <Card className="p-5">
-                <p className="text-xs text-[var(--text-secondary)]">{t.more.completedTransfers}</p>
-                <p className="mt-1.5 text-2xl font-bold tabular-nums">
-                  {impact.completed_impact.simulated_transfers_completed}
-                </p>
-              </Card>
-              <Card className="p-5">
-                <p className="text-xs text-[var(--text-secondary)]">{t.more.emergencySpendAvoided}</p>
-                <p className="mt-1.5 text-2xl font-bold tabular-nums text-[#059669] dark:text-emerald-400">
-                  {formatINR(impact.completed_impact.emergency_procurement_premium_avoided_inr, true)}
-                </p>
-              </Card>
-              <Card className="p-5">
-                <p className="text-xs text-[var(--text-secondary)]">{t.more.expiryValueRescued}</p>
-                <p className="mt-1.5 text-2xl font-bold tabular-nums text-[var(--accent-text)]">
-                  {formatINR(impact.completed_impact.expiry_value_saved_inr, true)}
-                </p>
-              </Card>
-              <Card className="p-5">
-                <p className="text-xs text-[var(--text-secondary)]">{t.more.estimatedTransportCost}</p>
-                <p className="mt-1.5 text-2xl font-bold tabular-nums">
-                  {formatINR(impact.completed_impact.estimated_transport_cost_inr, true)}
-                </p>
-              </Card>
-            </div>
-
-            <Card className="p-0 overflow-hidden">
-              <div className="border-b border-[var(--border-subtle)] px-5 py-3.5">
-                <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                  Completed Transfers Breakdown ({breakdownRows.length})
-                </h3>
-                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                  Itemized value saved and courier transport cost per completed inter-facility transfer.
-                </p>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-secondary)]">
-                    <tr>
-                      <th scope="col" className="py-3 px-4">Transfer ID</th>
-                      <th scope="col" className="py-3 px-4">Medicine &amp; Qty</th>
-                      <th scope="col" className="py-3 px-4">Route (From → To)</th>
-                      <th scope="col" className="py-3 px-4">Value Saved (Expiry + Emergency)</th>
-                      <th scope="col" className="py-3 px-4">Transport Cost</th>
-                      <th scope="col" className="py-3 px-4">Net Savings</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {breakdownRows.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="py-6 px-4 text-center text-[var(--text-secondary)]">
-                          No completed transfers recorded yet.
-                        </td>
-                      </tr>
-                    ) : (
-                      breakdownRows.map((row) => {
-                        const rowNeg = row.net_savings_inr < 0;
-                        return (
-                          <tr key={row.transfer_id}>
-                            <td className="py-3 px-4 font-mono font-semibold text-[var(--text-primary)] whitespace-nowrap">
-                              {row.transfer_id}
-                            </td>
-                            <td className="py-3 px-4">
-                              <span className="font-semibold text-[var(--text-primary)]">{row.medicine_name}</span>
-                              <span className="block text-[11px] text-[var(--text-secondary)] tabular-nums">
-                                {formatQty(row.quantity_transferred, row.unit)}
-                              </span>
-                            </td>
-                            <td className="py-3 px-4 text-[var(--text-secondary)]">
-                              {cleanFacilityName(row.donor_facility_name)} → {cleanFacilityName(row.recipient_facility_name)}
-                            </td>
-                            <td className="py-3 px-4 tabular-nums">
-                              <span className="font-semibold text-[var(--text-primary)]">
-                                {formatINR(row.value_saved_inr, true)}
-                              </span>
-                              <span className="block text-[10px] text-[var(--text-secondary)]">
-                                {formatINR(row.expiry_value_saved_inr, true)} + {formatINR(row.emergency_premium_avoided_inr, true)}
-                              </span>
-                            </td>
-                            <td className="py-3 px-4 tabular-nums text-[var(--text-secondary)]">
-                              {formatINR(row.transport_cost_inr, true)}
-                            </td>
-                            <td
-                              className={`py-3 px-4 font-bold tabular-nums whitespace-nowrap ${
-                                rowNeg
-                                  ? "text-[#DC2626] dark:text-red-400"
-                                  : "text-[#059669] dark:text-emerald-400"
-                              }`}
-                            >
-                              {formatINR(row.net_savings_inr, true)}
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
-          </div>
-        );
-      })()}
+      {activeSub === "reports" && impact && <ReportsSection impact={impact} />}
 
       {activeSub === "alerts" && (alertsLoaded || !loading) && (
         <Card className="space-y-3">
@@ -883,139 +732,29 @@ export function MorePage({
       )}
 
       {activeSub === "admin" && (Boolean(policy) || !loading) && (
-        <div className="space-y-4">
-          {policy && (
-            <Card className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-bold">{t.more.autoApprovalPolicy}</h3>
-                  <p className="text-xs text-[var(--text-secondary)]">{policy.safety_boundary}</p>
-                </div>
-                {hasPermission("admin:auto_approval") ? (
-                  <Button size="sm" variant={policy.emergency_auto_approval ? "danger" : "secondary"} onClick={() => setConfirmToggle(!policy.emergency_auto_approval)}>
-                    {policy.emergency_auto_approval ? t.more.turnOff : t.more.turnOn}
-                  </Button>
-                ) : (
-                  <span className="text-xs text-[var(--text-secondary)]">
-                    <Lock className="mr-1 inline h-3.5 w-3.5" /> {t.more.networkAdminOnly}
-                  </span>
-                )}
-              </div>
-              {confirmToggle !== null && (
-                <div className="rounded-lg border border-[#D99A32] bg-[#D99A32]/10 p-3 space-y-2 text-xs">
-                  <p className="font-bold">
-                    <AlertTriangle className="mr-1 inline h-4 w-4 text-[#D99A32]" />
-                    {t.more.confirmTogglePrefix} {confirmToggle ? t.common.on : t.common.off}?
-                  </p>
-                  <input type="text" value={toggleReason} onChange={(e) => setToggleReason(e.target.value)} className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-page)] p-2 text-xs text-[var(--text-primary)]" />
-                  <div className="flex gap-2">
-                    <Button size="sm" variant="primary" onClick={submitAutoApprovalToggle}>
-                      <CheckCircle2 className="h-3.5 w-3.5" /> {t.common.confirm}
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => setConfirmToggle(null)}>
-                      {t.common.cancel}
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </Card>
-          )}
-          {hasPermission("admin:users") && (
-            <Card className="text-xs space-y-1.5">
-              <h3 className="text-sm font-bold mb-2">{t.more.teamAccounts}</h3>
-              {users.map((u) => (
-                <div key={String(u.id)} className="flex justify-between border-b border-[var(--border-subtle)] py-1.5">
-                  <span><strong>{String(u.full_name)}</strong> ({String(u.username)})</span>
-                  <span className="text-[var(--accent-text)]">{String(u.role_label)}</span>
-                </div>
-              ))}
-            </Card>
-          )}
-          {hasPermission("audit:read") && (
-            <Card className="overflow-x-auto text-xs">
-              <h3 className="text-sm font-bold mb-2">{t.more.auditHistory}</h3>
-              <table className="w-full text-left">
-                <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
-                  <tr>
-                    <th className="py-2 pr-3">{t.inventory.colDate}</th>
-                    <th className="py-2 pr-3">{t.more.userCol}</th>
-                    <th className="py-2 pr-3">{t.more.actionCol}</th>
-                    <th className="py-2">{t.more.reason}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {audit.slice(0, 20).map((ev) => (
-                    <tr key={ev.id}>
-                      <td className="py-2 pr-3 whitespace-nowrap text-[var(--text-secondary)]">{formatIndianDateTime(ev.created_at)}</td>
-                      <td className="py-2 pr-3">{ev.username}</td>
-                      <td className="py-2 pr-3">{humanizeAuditAction(ev.action, lang)}</td>
-                      <td className="py-2 text-[var(--text-secondary)]">{ev.reason}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </Card>
-          )}
-        </div>
+        <AdminSection
+          policy={policy}
+          confirmToggle={confirmToggle}
+          setConfirmToggle={setConfirmToggle}
+          toggleReason={toggleReason}
+          setToggleReason={setToggleReason}
+          submitAutoApprovalToggle={submitAutoApprovalToggle}
+          users={users}
+          audit={audit}
+        />
       )}
 
       {activeSub === "settings" && (Boolean(policy) || !loading) && (
-        <Card className="space-y-4 text-xs">
-          <h3 className="text-base font-bold text-[var(--text-primary)]">{t.more.settingsTitle}</h3>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <label className="block font-semibold mb-1">{t.more.languageLabel}</label>
-              <select
-                aria-label="Language"
-                value={lang}
-                onChange={(e) => setLang(e.target.value as LanguageCode)}
-                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] p-2 text-[var(--text-primary)]"
-              >
-                <option value="en">English</option>
-                <option value="hi">हिन्दी (Hindi)</option>
-                <option value="te">తెలుగు (Telugu)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">{t.more.appearanceLabel}</label>
-              <Button size="sm" variant="outline" onClick={toggleDark}>
-                {dark ? t.more.switchToLight : t.more.switchToDark}
-              </Button>
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">{t.more.forecastWindowLabel}</label>
-              <select
-                value={horizonDays}
-                onChange={(e) => onChangeHorizon(Number(e.target.value))}
-                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] p-2 text-[var(--text-primary)]"
-              >
-                <option value={1}>{t.more.win24h}</option>
-                <option value={3}>{t.more.win3d}</option>
-                <option value={7}>{t.more.win7d}</option>
-                <option value={10}>{t.more.win10d}</option>
-              </select>
-            </div>
-          </div>
-
-          {hasPermission("admin:settings") && policy && (
-            <div className="border-t border-[var(--border-subtle)] pt-4 space-y-3">
-              <p className="font-bold">{t.more.transferThresholds}</p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block mb-1">{t.more.autoApprovalCap}</label>
-                  <input type="number" min="50" max="5000" value={capInput} onChange={(e) => setCapInput(e.target.value)} className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] p-2 text-[var(--text-primary)]" />
-                </div>
-                <div>
-                  <label className="block mb-1">{t.more.minShelfLife}</label>
-                  <input type="number" min="3" max="90" value={shelfInput} onChange={(e) => setShelfInput(e.target.value)} className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] p-2 text-[var(--text-primary)]" />
-                </div>
-              </div>
-              <Button size="sm" variant="secondary" onClick={saveAdminSettings}>
-                {t.more.saveSettings}
-              </Button>
-            </div>
-          )}
-        </Card>
+        <SettingsSection
+          horizonDays={horizonDays}
+          onChangeHorizon={onChangeHorizon}
+          policy={policy}
+          capInput={capInput}
+          setCapInput={setCapInput}
+          shelfInput={shelfInput}
+          setShelfInput={setShelfInput}
+          saveAdminSettings={saveAdminSettings}
+        />
       )}
       <POReceiptModal order={activePoReceipt} onClose={() => setActivePoReceipt(null)} />
 

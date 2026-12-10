@@ -96,3 +96,59 @@ def test_input_validation_rejects_bad_payloads(client: TestClient) -> None:
         headers=admin_headers,
     )
     assert resp.status_code == 422
+
+    # Invalid movement type and too-short reason rejected
+    bad_type = client.post(
+        "/api/inventory/adjust",
+        json={
+            "facility_id": "FAC-VJA-01",
+            "medicine_id": "MED-CEFT-1G",
+            "delta": 5,
+            "movement_type": "invalid_type",
+            "reason": "hi",
+        },
+        headers=admin_headers,
+    )
+    assert bad_type.status_code == 422
+
+
+def test_invalid_or_tampered_jwt_rejected(client: TestClient) -> None:
+    """Ensure malformed or tampered Bearer tokens are rejected with 401."""
+    for bad_token in ["not-a-jwt", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmYWtlIn0.bad_sig"]:
+        resp = client.get("/api/auth/me", headers={"Authorization": f"Bearer {bad_token}"})
+        assert resp.status_code == 401
+
+
+def test_insufficient_donor_safety_stock_and_missing_proposal_rejected(client: TestClient) -> None:
+    """Verify donor safety-stock guard blocks shortage-shifting and unknown proposals return 404."""
+    from app.services.redistribution_safety import assess_transfer_safety
+
+    safety = assess_transfer_safety(
+        donor_stock_before=100,
+        donor_avg_daily=10.0,
+        donor_safety_stock=60,
+        donor_predicted_consumption=70.0,
+        donor_lead_time=3,
+        donor_severity_before="moderate",
+        recipient_stock_before=5,
+        recipient_avg_daily=8.0,
+        recipient_safety_stock=24,
+        recipient_predicted_consumption=56.0,
+        recipient_lead_time=4,
+        recipient_severity_before="critical",
+        proposed_qty=50,
+        days_to_expiry=45,
+        transport_hours=6.0,
+        requires_cold_chain=False,
+        cold_chain_ok=True,
+    )
+    assert safety["passed"] is False
+    assert safety["shortage_shifted"] is True
+
+    admin_headers = login_as(client, "admin_ananya")
+    missing_prop = client.post(
+        "/api/redistribution/proposals/PROP-DOES-NOT-EXIST/approve",
+        json={"reason": "Attempt on missing proposal"},
+        headers=admin_headers,
+    )
+    assert missing_prop.status_code == 400

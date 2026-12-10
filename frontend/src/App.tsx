@@ -8,7 +8,7 @@ import type { DemoStatus, DemoTourFocus, MoreSubSection, NavSection } from "./ty
 import { AppShell } from "./components/layout/AppShell";
 import { AmbientBotanicalBackground } from "./components/layout/AmbientBotanicalBackground";
 import { DemoBanner, DemoStartingBanner } from "./components/layout/DemoBanner";
-import { ErrorBanner, LoadingState } from "./components/ui/Primitives";
+import { ErrorBanner } from "./components/ui/Primitives";
 import { OverviewPage } from "./pages/OverviewPage";
 import { TransfersPage } from "./pages/TransfersPage";
 

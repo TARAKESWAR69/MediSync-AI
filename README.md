@@ -168,7 +168,6 @@ npm run build
 
 - **Local integration** uses SQLite. Build the frontend and run `python -m uvicorn index:app` from the repository root with the backend environment activated to serve both the UI and API on one origin.
 - **Vercel** uses the root `vercel.json` and `index.py`. Configure `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and a private `MEDISYNC_JWT_SECRET` in the project environment. The Vercel database adapter uses Turso for shared state across instances.
-- **Docker Compose** starts the local API and Vite UI with `docker compose up --build` from the repository root. Open `http://localhost:5173`. The frontend container proxies API requests to the backend service.
 
 ---
 

@@ -2481,4 +2481,81 @@ describe("MediSync AI Direct Entry, Formatting & 5-Section UX", () => {
       expect(screen.getByRole("button", { name: /View in Transfers/i })).toBeInTheDocument();
     });
   });
+
+  it("handles API error states, empty alerts drawer, and role-switching UI updates", async () => {
+    const adminUser = {
+      id: "usr-admin-01",
+      username: "admin_ananya",
+      full_name: "Dr. Ananya Sharma",
+      email: "ananya@medisync.demo",
+      role: "network_admin",
+      role_label: "Network Administrator",
+      facility_id: null,
+      facility_name: null,
+      is_demo_account: true,
+      permissions: ["overview:read", "inventory:read", "alerts:read"],
+    };
+    const pharmUser = {
+      id: "usr-pharm-01",
+      username: "pharm_meera",
+      full_name: "Meera Nair",
+      email: "meera@medisync.demo",
+      role: "pharmacist",
+      role_label: "Pharmacist",
+      facility_id: "FAC-BLR-01",
+      facility_name: "Kaveri Institute",
+      is_demo_account: true,
+      permissions: ["overview:read", "inventory:read", "alerts:read"],
+    };
+
+    let overviewShouldFail = true;
+    let currentUser: typeof adminUser | typeof pharmUser = adminUser;
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/auth/demo-login")) {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        currentUser = body.username === "pharm_meera" ? pharmUser : adminUser;
+        return { ok: true, json: async () => ({ access_token: `token-${currentUser.username}`, user: currentUser }) };
+      }
+      if (url.includes("/api/auth/me")) return { ok: true, json: async () => currentUser };
+      if (url.includes("/api/auth/demo-accounts")) return { ok: true, json: async () => [] };
+      if (url.includes("/api/alerts")) return { ok: true, json: async () => [] };
+      if (url.includes("/api/overview")) {
+        if (overviewShouldFail) {
+          return { ok: false, status: 500, json: async () => ({ detail: "Simulated overview outage" }) };
+        }
+        return { ok: true, json: async () => mockOverview };
+      }
+      return { ok: true, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/Simulated overview outage/i);
+    });
+
+    // Retry succeeds and loads Overview
+    overviewShouldFail = false;
+    fireEvent.click(screen.getByRole("button", { name: /Try again/i }));
+    await waitFor(() => {
+      expect(screen.getByText("Healthcare facilities monitored")).toBeInTheDocument();
+    });
+
+    // Empty alerts drawer shows 0 count and empty state
+    fireEvent.click(screen.getByRole("button", { name: /Toggle notifications/i }));
+    await waitFor(() => {
+      expect(screen.getByText("Alerts (0)")).toBeInTheDocument();
+      expect(screen.getByText(/No active alerts\./i)).toBeInTheDocument();
+    });
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    // Role switcher updates active user to Pharmacist Meera Nair
+    fireEvent.click(screen.getByRole("button", { name: /Account and demo options/i }));
+    const roleSelect = await waitFor(() => screen.getByLabelText(/Switch Role/i));
+    fireEvent.change(roleSelect, { target: { value: "pharm_meera" } });
+    await waitFor(() => {
+      expect(screen.getByText(/Meera/i)).toBeInTheDocument();
+    });
+  });
 });

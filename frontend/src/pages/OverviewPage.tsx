@@ -564,6 +564,7 @@ export function OverviewPage({
             <form onSubmit={askAI} className="flex gap-2">
               <input
                 type="text"
+                aria-label={t.overview.aiAskPlaceholder}
                 value={aiQuestion}
                 onChange={(e) => setAiQuestion(e.target.value)}
                 placeholder={t.overview.aiAskPlaceholder}
@@ -790,12 +791,6 @@ export function OverviewPage({
                   (hasPermission("redistribution:execute_facility") &&
                     (user?.facility_id === move.from_facility_id ||
                       user?.facility_id === move.to_facility_id));
-                const recEval = move.safety_assessment?.receiver;
-                const transferTier: "CRITICAL" | "LOW STOCK" = recEval
-                  ? getStockBadgeTier(recEval.before_stock, recEval.min_reserve ?? recEval.safety_stock ?? 0)
-                  : move.recipient_severity === "critical"
-                    ? "CRITICAL"
-                    : "LOW STOCK";
 
                 return (
                   <div
