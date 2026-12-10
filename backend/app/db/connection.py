@@ -27,12 +27,28 @@ class _BatchedTursoConnection:
 
     def executemany(self, sql, parameters):
         from itertools import islice
+        from turso_serverless.connection import Cursor, _classify_error
+        from turso_serverless.protocol import build_batch_step
+        from turso_serverless.session import _server_error
 
         total = 0
         rows = iter(parameters)
         while batch := list(islice(rows, self._batch_size)):
-            results = self._connection.batch((sql, row) for row in batch)
-            total += sum(max(result.rowcount, 0) for result in results)
+            requests = []
+            for row in batch:
+                args, named_args = Cursor._convert_params(row)
+                statement = build_batch_step(
+                    sql, args=args, named_args=named_args, want_rows=False
+                )["stmt"]
+                requests.append({"type": "execute", "stmt": statement})
+
+            results = self._connection._session.execute_pipeline(requests)
+            for result in results:
+                if result.get("type") == "error":
+                    raise _classify_error(_server_error(result.get("error")))
+                response = result.get("response") or {}
+                affected = (response.get("result") or {}).get("affected_row_count", 0)
+                total += affected or 0
 
         cursor = self._connection.cursor()
         cursor._rowcount = total
