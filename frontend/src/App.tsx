@@ -7,7 +7,7 @@ import { apiGet, apiPost, invalidateApiCache, prefetchApiGet } from "./lib/api";
 import type { DemoStatus, DemoTourFocus, MoreSubSection, NavSection } from "./types/api";
 import { AppShell } from "./components/layout/AppShell";
 import { AmbientBotanicalBackground } from "./components/layout/AmbientBotanicalBackground";
-import { DemoBanner } from "./components/layout/DemoBanner";
+import { DemoBanner, DemoStartingBanner } from "./components/layout/DemoBanner";
 import { ErrorBanner, LoadingState } from "./components/ui/Primitives";
 import { OverviewPage } from "./pages/OverviewPage";
 import { InventoryPage } from "./pages/InventoryPage";
@@ -27,6 +27,7 @@ function WorkspaceShell() {
   const [horizonDays, setHorizonDays] = useState<number>(7);
   const [refreshKey, setRefreshKey] = useState(0);
   const [demoPanelOpen, setDemoPanelOpen] = useState(false);
+  const [demoStarting, setDemoStarting] = useState(false);
   const [demoStatus, setDemoStatus] = useState<DemoStatus | null>(null);
   const [demoBusy, setDemoBusy] = useState(false);
   const demoStepRef = useRef(1);
@@ -215,9 +216,10 @@ function WorkspaceShell() {
 
   const launchDemo = async () => {
     setDemoBusy(true);
+    setDemoStarting(true);
     setDemoPanelOpen(true);
     try {
-      const res = await apiPost<DemoStatus>("/api/demo/start");
+      const res = await apiPost<DemoStatus>("/api/demo/start?fast=true");
       setDemoStatus(res);
       routeForDemoStep(res.current_step);
       bumpRefresh();
@@ -229,6 +231,7 @@ function WorkspaceShell() {
       }
     } finally {
       setDemoBusy(false);
+      setDemoStarting(false);
     }
   };
 
@@ -270,8 +273,14 @@ function WorkspaceShell() {
       onNavigateTarget={navigateWithSubTab}
       onLaunchDemo={launchDemo}
       onRoleChanged={bumpRefresh}
-      demoDockOpen={Boolean(demoPanelOpen && demoStatus)}
+      demoDockOpen={Boolean(demoPanelOpen && (demoStatus || demoStarting))}
     >
+      {demoPanelOpen && demoStarting && !demoStatus && (
+        <DemoStartingBanner onClose={() => {
+          setDemoPanelOpen(false);
+          setDemoStarting(false);
+        }} />
+      )}
       {demoPanelOpen && demoStatus && (
         <DemoBanner
           demo={demoStatus}

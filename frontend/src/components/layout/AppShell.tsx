@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from "react";
 import {
   Bell,
+  LoaderCircle,
   PlayCircle,
   User,
   WifiOff,
 } from "lucide-react";
 import { DEMO_ROLE_ACCOUNTS, useAuth } from "../../context/AuthContext";
 import { useI18n } from "../../i18n";
-import { apiGet, apiPost } from "../../lib/api";
+import { apiGet, apiPost, getCachedApiData, isApiCacheFresh } from "../../lib/api";
 import { cn, formatIndianDateTime, formatUserFirstName } from "../../lib/utils";
 import type { AlertItem, NavSection } from "../../types/api";
 import { AlertCard } from "../ui/AlertCard";
@@ -42,7 +43,12 @@ export function AppShell({
   const { t } = useI18n();
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
-  const [alerts, setAlerts] = useState<AlertItem[]>([]);
+  const cachedAlerts = getCachedApiData<AlertItem[]>("/api/alerts");
+  const cachedAlertsAreFresh = Array.isArray(cachedAlerts) && isApiCacheFresh("/api/alerts");
+  const [alerts, setAlerts] = useState<AlertItem[]>(() => Array.isArray(cachedAlerts) ? cachedAlerts : []);
+  const [alertsLoading, setAlertsLoading] = useState(!cachedAlertsAreFresh);
+  const [alertsLoaded, setAlertsLoaded] = useState(cachedAlertsAreFresh);
+  const [alertsError, setAlertsError] = useState(false);
   const [alertToast, setAlertToast] = useState<AlertResolutionToastData | null>(null);
   const [staleInfo, setStaleInfo] = useState<{ stale: boolean; cachedAt?: string }>({ stale: false });
 
@@ -53,10 +59,20 @@ export function AppShell({
   }, [alertToast]);
 
   const loadAlerts = () => {
+    setAlertsLoading(true);
+    setAlertsError(false);
     apiGet<AlertItem[]>("/api/alerts")
-      .then((res) => setAlerts(res.data))
-      .catch(() => {});
+      .then((res) => {
+        setAlerts(Array.isArray(res.data) ? res.data : []);
+        setAlertsLoaded(true);
+      })
+      .catch(() => setAlertsError(true))
+      .finally(() => setAlertsLoading(false));
   };
+
+  useEffect(() => {
+    loadAlerts();
+  }, [user?.id, user?.role]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -183,7 +199,7 @@ export function AppShell({
                   const opening = !alertsOpen;
                   setAlertsOpen(opening);
                   setRoleMenuOpen(false);
-                  if (opening) loadAlerts();
+                  if (opening && !alertsLoading) loadAlerts();
                 }}
                 className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#FAFBF8] text-[#1E2E2A] hover:bg-white dark:border dark:border-[#2A3F3A] dark:bg-[#16221F] dark:text-[#EEF4F1] dark:hover:bg-[#1E2E2A] cursor-pointer"
               >
@@ -257,11 +273,20 @@ export function AppShell({
       <Drawer
         open={alertsOpen}
         onClose={() => setAlertsOpen(false)}
-        title={`${t.header.alerts} (${unresolvedAlertCount})`}
+        title={`${t.header.alerts}${alertsLoading ? "" : ` (${unresolvedAlertCount})`}`}
       >
         <div className="space-y-2.5">
-          {alerts.length === 0 && (
+          {alertsLoading && (
+            <div role="status" className="flex items-center justify-center gap-2 py-4 text-xs text-[var(--text-secondary)]">
+              <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent-primary)]" />
+              <span>{t.header.loadingAlerts}</span>
+            </div>
+          )}
+          {!alertsLoading && alertsLoaded && alerts.length === 0 && !alertsError && (
             <p className="text-xs text-[var(--text-secondary)] py-6 text-center">{t.header.noActiveAlerts}</p>
+          )}
+          {!alertsLoading && alertsError && alerts.length === 0 && (
+            <p role="alert" className="text-xs text-[var(--text-secondary)] py-6 text-center">{t.header.alertsLoadError}</p>
           )}
           {alerts.map((al) => (
             <AlertCard key={al.id} alert={al} onAction={handleAlertAction} />

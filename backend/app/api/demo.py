@@ -23,10 +23,11 @@ def demo_status(
 
 @router.post("/start")
 def demo_start(
+    fast: bool = Query(default=False),
     user: AuthenticatedUser = Depends(require_permission("demo:control")),
 ) -> dict[str, Any]:
     """Start the guided Live Hackathon Demonstration from a clean synthetic baseline."""
-    return start_demo(user)
+    return start_demo(user, include_derived_metrics=not fast)
 
 
 @router.post("/step")
@@ -44,3 +45,4 @@ def demo_reset(
 ) -> dict[str, Any]:
     """Reset the synthetic database back to exact reproducible baseline (seed=42)."""
     return reset_demo(user)
+

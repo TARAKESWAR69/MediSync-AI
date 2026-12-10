@@ -36,7 +36,7 @@ DEMO_STEPS = [
 ]
 
 
-def get_demo_status() -> dict[str, Any]:
+def get_demo_status(*, include_derived_metrics: bool = True) -> dict[str, Any]:
     """Return live progress and current target facility/medicine metrics for the demo."""
     db = get_db()
     with db.read_only() as conn:
@@ -49,6 +49,17 @@ def get_demo_status() -> dict[str, Any]:
         "donor_facility_id": DEMO_DONOR[0],
         "proposal_id": None,
     }
+
+    if not include_derived_metrics:
+        return {
+            "is_active": bool(state["is_active"]),
+            "current_step": int(state["current_step"]),
+            "steps": DEMO_STEPS,
+            "target_facility_id": state["target_facility_id"],
+            "target_medicine_id": state["target_medicine_id"],
+            "donor_facility_id": state["donor_facility_id"],
+            "synthetic_disclaimer": "Guided Simulated Hackathon Demonstration — synthetic data & simulated workflows only.",
+        }
 
     target_risk = evaluate_network_risk(
         horizon_days=7,
@@ -85,7 +96,7 @@ def get_demo_status() -> dict[str, Any]:
     }
 
 
-def start_demo(user: AuthenticatedUser) -> dict[str, Any]:
+def start_demo(user: AuthenticatedUser, *, include_derived_metrics: bool = True) -> dict[str, Any]:
     """Reset to clean baseline and activate Step 1 of Guided Demo Mode."""
     seed_database(force_reset=True)
     db = get_db()
@@ -108,7 +119,7 @@ def start_demo(user: AuthenticatedUser) -> dict[str, Any]:
             new_state="step_1_baseline_healthy",
             reason="Started guided Live Hackathon Demonstration Mode from clean synthetic baseline.",
         )
-    return get_demo_status()
+    return get_demo_status(include_derived_metrics=include_derived_metrics)
 
 
 def _execute_single_step(
@@ -317,3 +328,4 @@ def reset_demo(user: AuthenticatedUser) -> dict[str, Any]:
             reason="Reset demonstration environment to clean reproducible baseline (seed=42).",
         )
     return get_demo_status()
+

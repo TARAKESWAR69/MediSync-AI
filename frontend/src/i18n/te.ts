@@ -36,6 +36,8 @@ export const te: TranslationDict = {
     guidedDemo: "లైవ్ డెమో",
     switchRole: "పాత్రను మార్చండి",
     noActiveAlerts: "క్రియాశీల హెచ్చరికలు లేవు.",
+    loadingAlerts: "హెచ్చరికలు లోడ్ అవుతున్నాయి…",
+    alertsLoadError: "హెచ్చరికలు లోడ్ కాలేదు. ఈ ప్యానెల్‌ను మళ్లీ తెరవండి.",
     acknowledge: "గుర్తించండి",
     resolve: "పరిష్కరించండి",
     toggleNotifications: "నోటిఫికేషన్లు చూడండి",
@@ -65,6 +67,8 @@ export const te: TranslationDict = {
     allHealthy: "ఈ రోజు అన్ని అత్యవసర ఔషధాల నిల్వలు ఆరోగ్యకరంగా ఉన్నాయి.",
     atWord: "వద్ద",
     networkHealth: "ఆరోగ్య నెట్‌వర్క్ స్థితి",
+    facilitiesByHealth: "ఆరోగ్య స్థితి ప్రకారం కేంద్రాలు",
+    totalFacilities: "మొత్తం కేంద్రాలు",
     openMap: "మ్యాప్ తెరవండి →",
     healthy: "ఆరోగ్యకరం",
     needsAttention: "శ్రద్ధ అవసరం",
@@ -389,6 +393,7 @@ export const te: TranslationDict = {
     planningDiagnostics: "ప్రణాళిక విధాన నిర్ధారణ",
   },
   demo: {
+    starting: "గైడెడ్ డెమో ప్రారంభమవుతోంది…",
     title: "MediSync AI గైడెడ్ డెమో",
     simulated: "ఇంటరాక్టివ్ టూర్",
     step: "దశ",
@@ -417,3 +422,4 @@ export const te: TranslationDict = {
     offlineNotice: "ఆఫ్‌లైన్-సురక్షిత స్కీమాటిక్ కోఆర్డినేట్ ప్రొజెక్షన్ (భారత నెట్‌వర్క్ — బాహ్య మ్యాప్ టైల్స్ అవసరం లేదు)",
   },
 };
+

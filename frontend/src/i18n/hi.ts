@@ -36,6 +36,8 @@ export const hi: TranslationDict = {
     guidedDemo: "गाइडेड डेमो",
     switchRole: "भूमिका बदलें",
     noActiveAlerts: "कोई सक्रिय अलर्ट नहीं है।",
+    loadingAlerts: "अलर्ट लोड हो रहे हैं…",
+    alertsLoadError: "अलर्ट लोड नहीं हो सके। इस पैनल को फिर खोलें।",
     acknowledge: "स्वीकार करें",
     resolve: "समाधान करें",
     toggleNotifications: "सूचनाएँ देखें",
@@ -65,6 +67,8 @@ export const hi: TranslationDict = {
     allHealthy: "आज सभी आवश्यक दवाओं का स्टॉक पर्याप्त है।",
     atWord: "पर",
     networkHealth: "स्वास्थ्य नेटवर्क स्थिति",
+    facilitiesByHealth: "स्वास्थ्य स्थिति के अनुसार केंद्र",
+    totalFacilities: "केंद्र कुल",
     openMap: "मानचित्र खोलें →",
     healthy: "स्वस्थ",
     needsAttention: "ध्यान आवश्यक",
@@ -389,6 +393,7 @@ export const hi: TranslationDict = {
     planningDiagnostics: "योजना विधि निदान",
   },
   demo: {
+    starting: "गाइडेड डेमो शुरू हो रहा है…",
     title: "MediSync AI गाइडेड डेमो",
     simulated: "इंटरैक्टिव वॉकथ्रू",
     step: "चरण",
@@ -417,3 +422,4 @@ export const hi: TranslationDict = {
     offlineNotice: "ऑफ़लाइन-सक्षम योजनाबद्ध निर्देशांक मानचित्र (भारत नेटवर्क — बाहरी मैप टाइल्स आवश्यक नहीं)",
   },
 };
+

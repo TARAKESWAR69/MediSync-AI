@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  LoaderCircle,
   RotateCcw,
   Sparkles,
   X,
@@ -13,6 +14,25 @@ import { useI18n } from "../../i18n";
 import { cleanFacilityName, cn, formatINR, formatQty } from "../../lib/utils";
 import type { DemoStatus } from "../../types/api";
 import { Button } from "../ui/Primitives";
+
+export function DemoStartingBanner({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div
+      role="status"
+      data-testid="guided-demo-starting"
+      className="fixed bottom-16 md:bottom-4 left-1/2 -translate-x-1/2 z-50 flex w-[min(94vw,460px)] items-center justify-between gap-3 rounded-2xl border border-[var(--accent-primary)]/45 bg-white/95 px-4 py-3 shadow-[0_18px_42px_-12px_rgba(16,52,42,0.3)] backdrop-blur-md dark:bg-zinc-900/95"
+    >
+      <div className="flex items-center gap-2.5 text-sm font-medium text-[var(--text-primary)]">
+        <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent-primary)]" />
+        {t.demo.starting}
+      </div>
+      <button type="button" aria-label={t.demo.exitDemo} onClick={onClose} className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+        {t.demo.exitDemo}
+      </button>
+    </div>
+  );
+}
 
 interface DemoBannerProps {
   demo: DemoStatus;
@@ -219,3 +239,4 @@ export function DemoBanner({ demo, busy, onStep, onReset, onClose }: DemoBannerP
     </div>
   );
 }
+

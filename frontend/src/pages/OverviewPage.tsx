@@ -321,39 +321,6 @@ export function OverviewPage({
         : t.overview.greetingEvening;
 
   const brief = liveBrief || data.ai_brief;
-  const needsUrgent = nh.shortage_alerts > 0 || Boolean(brief?.needs_immediate_attention);
-  const oneLineAI = brief
-    ? `${brief.shortages_now_and_upcoming.replace(/\.$/, "")} — ${brief.redistribution_guidance}`
-    : nh.shortage_alerts > 0
-    ? `${nh.shortage_alerts} shortage alert(s) active and ${nh.pending_transfers} transfer(s) ready.`
-    : t.overview.allHealthy;
-
-  const kpis = [
-    {
-      label: t.overview.facilitiesMonitored,
-      value: nh.facilities_monitored,
-      color: "text-[var(--text-primary)]",
-      onClick: () => onOpenMore("network"),
-    },
-    {
-      label: t.overview.shortageAlerts,
-      value: nh.shortage_alerts,
-      color: nh.shortage_alerts > 0 ? "text-[#B42D2D] dark:text-[#FCA5A5]" : "text-[#2E7D5B]",
-      onClick: () => selectFocusTab("shortages"),
-    },
-    {
-      label: t.overview.medicinesAttention,
-      value: nh.medicines_needing_attention,
-      color: "text-[#9A6012] dark:text-[#FCD34D]",
-      onClick: () => onNavigate("inventory"),
-    },
-    {
-      label: t.overview.pendingTransfers,
-      value: nh.pending_transfers,
-      color: "text-[var(--accent-text)]",
-      onClick: () => selectFocusTab("transfers"),
-    },
-  ];
 
   const immediateShortages = data.shortage_outlook?.immediate_shortages || [];
   const upcomingShortages = data.shortage_outlook?.upcoming_shortages || [];
@@ -372,10 +339,14 @@ export function OverviewPage({
     const status = getStockStatus(current, minReserve);
     return status === "CRITICAL" ? "CRITICAL" : "LOW STOCK";
   };
+  const getRiskBadgeTier = (item: DashboardRiskSummaryItem): "CRITICAL" | "LOW STOCK" =>
+    item.supply_status === "Critical" ? "CRITICAL" : "LOW STOCK";
 
-  const shortageRows = [...rawShortageRows].sort((a, b) => {
-    const tierA = getStockBadgeTier(a.current_stock, a.safety_stock) === "CRITICAL" ? 0 : 1;
-    const tierB = getStockBadgeTier(b.current_stock, b.safety_stock) === "CRITICAL" ? 0 : 1;
+  const shortageRows = rawShortageRows.filter((item) => {
+    return item.supply_status === "Critical" || item.supply_status === "Low";
+  }).sort((a, b) => {
+    const tierA = getRiskBadgeTier(a) === "CRITICAL" ? 0 : 1;
+    const tierB = getRiskBadgeTier(b) === "CRITICAL" ? 0 : 1;
     if (tierA !== tierB) return tierA - tierB;
     return getReservePct(a.current_stock, a.safety_stock) - getReservePct(b.current_stock, b.safety_stock);
   });
@@ -388,6 +359,38 @@ export function OverviewPage({
   const transferRows = activePendingTransfers;
   const lowStockAlerts = shortageRows;
   const lowStockCount = lowStockAlerts.length;
+  const needsUrgent = lowStockCount > 0 || Boolean(brief?.needs_immediate_attention);
+  const oneLineAI = brief
+    ? `${brief.shortages_now_and_upcoming.replace(/\.$/, "")} — ${brief.redistribution_guidance}`
+    : lowStockCount > 0
+      ? `${lowStockCount} shortage alert(s) active and ${nh.pending_transfers} transfer(s) ready.`
+      : t.overview.allHealthy;
+  const kpis = [
+    {
+      label: t.overview.facilitiesMonitored,
+      value: nh.facilities_monitored,
+      color: "text-[var(--text-primary)]",
+      onClick: () => onOpenMore("network"),
+    },
+    {
+      label: t.overview.shortageAlerts,
+      value: lowStockCount,
+      color: lowStockCount > 0 ? "text-[#B42D2D] dark:text-[#FCA5A5]" : "text-[#2E7D5B]",
+      onClick: () => selectFocusTab("shortages"),
+    },
+    {
+      label: t.overview.medicinesAttention,
+      value: nh.medicines_needing_attention,
+      color: "text-[#9A6012] dark:text-[#FCD34D]",
+      onClick: () => onNavigate("inventory"),
+    },
+    {
+      label: t.overview.pendingTransfers,
+      value: nh.pending_transfers,
+      color: "text-[var(--accent-text)]",
+      onClick: () => selectFocusTab("transfers"),
+    },
+  ];
   const hasRichLists = lowStockCount > 0 || activePendingTransfers.length > 0;
   const totalCount = lowStockAlerts.length + activePendingTransfers.length;
   const activeAlertTotal = focusTab === "shortages"
@@ -419,7 +422,7 @@ export function OverviewPage({
     ...shortageRows.map((item) => ({
       kind: "low_stock" as const,
       key: `low-${item.facility_id}-${item.medicine_id}`,
-      tier: getStockBadgeTier(item.current_stock, item.safety_stock),
+      tier: getRiskBadgeTier(item),
       sortRatio: getReservePct(item.current_stock, item.safety_stock),
       item,
     })),
@@ -709,7 +712,7 @@ export function OverviewPage({
               <p className="p-6 text-sm text-[#2E7D5B]">{t.overview.noImmediateShortages}</p>
             ) : (
               shortageRows.slice(pageStart, pageStart + 6).map((item) => {
-                const tier = getStockBadgeTier(item.current_stock, item.safety_stock);
+                const tier = getRiskBadgeTier(item);
                 return (
                   <div
                     key={`${item.facility_id}-${item.medicine_id}`}
@@ -842,6 +845,10 @@ export function OverviewPage({
             </button>
           </div>
 
+          <p className="-mt-3 text-xs text-[var(--text-secondary)]">
+            {t.overview.facilitiesByHealth} · {totalFac} {t.overview.totalFacilities}
+          </p>
+
           <div className="flex items-center gap-8 text-sm">
             <div>
               <span className="text-2xl font-semibold text-[var(--accent-text)] tabular-nums">{fhs.healthy}</span>
@@ -887,3 +894,4 @@ export function OverviewPage({
     </div>
   );
 }
+

@@ -281,11 +281,11 @@ export interface DemoStatus {
   target_facility_id: string;
   target_medicine_id: string;
   donor_facility_id: string;
-  target_status: RiskItem | null;
-  donor_status: RiskItem | null;
-  proposal: RedistributionProposal | null;
-  emergency_auto_approval: boolean;
-  impact: ImpactMetrics;
+  target_status?: RiskItem | null;
+  donor_status?: RiskItem | null;
+  proposal?: RedistributionProposal | null;
+  emergency_auto_approval?: boolean;
+  impact?: ImpactMetrics;
   synthetic_disclaimer: string;
 }
 
@@ -352,3 +352,4 @@ export interface DashboardAIBrief {
   top_actions: string[];
   mode: string;
 }
+

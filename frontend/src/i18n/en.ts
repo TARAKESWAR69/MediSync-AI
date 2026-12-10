@@ -34,6 +34,8 @@ export const en = {
     guidedDemo: "Guided Demo",
     switchRole: "Switch Role",
     noActiveAlerts: "No active alerts.",
+    loadingAlerts: "Loading alerts…",
+    alertsLoadError: "Alerts could not be loaded. Try opening this panel again.",
     acknowledge: "Acknowledge",
     resolve: "Resolve",
     toggleNotifications: "Toggle notifications",
@@ -63,6 +65,8 @@ export const en = {
     allHealthy: "All essential medicine stocks look healthy today.",
     atWord: "at",
     networkHealth: "Healthcare network health",
+    facilitiesByHealth: "Facilities by health status",
+    totalFacilities: "total facilities",
     openMap: "Open map →",
     healthy: "Healthy",
     needsAttention: "Needs attention",
@@ -388,6 +392,7 @@ export const en = {
   },
   demo: {
     title: "MediSync AI Guided Demo",
+    starting: "Starting guided demo…",
     simulated: "INTERACTIVE TOUR",
     step: "Step",
     currentStage: "Current Stage",
@@ -417,3 +422,4 @@ export const en = {
 };
 
 export type TranslationDict = typeof en;
+
