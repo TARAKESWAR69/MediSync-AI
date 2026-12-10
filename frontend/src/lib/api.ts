@@ -3,6 +3,7 @@ import { storageGet, storageKeys, storageRemove, storageSet } from "./storage";
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
 const TOKEN_KEY = "medisync_ai_token";
 const CACHE_PREFIX = "medisync_ai_cache_v1:";
+const API_REQUEST_TIMEOUT_MS = 20_000;
 
 interface MemoryCacheEntry {
   data: unknown;
@@ -123,8 +124,11 @@ export async function apiGet<T>(path: string): Promise<FetchResult<T>> {
   const requestPromise = (async (): Promise<FetchResult<T>> => {
     const token = getStoredToken();
     const url = `${API_BASE}${path}`;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), API_REQUEST_TIMEOUT_MS);
     try {
       const res = await fetch(url, {
+        signal: controller.signal,
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
@@ -167,6 +171,8 @@ export async function apiGet<T>(path: string): Promise<FetchResult<T>> {
       }
       window.dispatchEvent(new CustomEvent("medisync-connectivity", { detail: { stale: true } }));
       throw new ApiError(0, "Network unreachable and no cached snapshot is available for this view.");
+    } finally {
+      window.clearTimeout(timeout);
     }
   })().finally(() => {
     inflightGets.delete(path);
@@ -181,14 +187,27 @@ export async function apiPost<T>(path: string, body?: unknown, method: "POST" | 
     throw new ApiError(0, "Offline mode: write operations are disabled until connectivity returns.");
   }
   const token = getStoredToken();
-  const res = await fetch(`${API_BASE}${path}`, {
-    method,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), API_REQUEST_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method,
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    if (controller.signal.aborted) {
+      throw new ApiError(0, "The server took too long to respond. Check your connection and retry.");
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timeout);
+  }
 
   if (!res.ok) {
     let detail = `Operation failed (${res.status})`;

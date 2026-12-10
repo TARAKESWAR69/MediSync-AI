@@ -7,6 +7,22 @@ from fastapi.testclient import TestClient
 from auth_helper import login_as
 
 
+def test_fast_guided_demo_start_skips_full_baseline_reseed(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    headers = login_as(client, "admin_ananya")
+
+    from app.services import demo_service
+
+    def fail_if_reseeded(**_: object) -> None:
+        raise AssertionError("fast demo start must not rebuild the synthetic database")
+
+    monkeypatch.setattr(demo_service, "seed_database", fail_if_reseeded)
+    response = client.post("/api/demo/start?fast=true", headers=headers)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["is_active"] is True
+    assert response.json()["current_step"] == 1
+
+
 def test_procurement_accounts_for_open_pos_and_creates_simulated_order(client: TestClient) -> None:
     headers = login_as(client, "scm_arjun")
     resp = client.get("/api/procurement/recommendations", headers=headers)

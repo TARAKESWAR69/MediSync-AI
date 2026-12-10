@@ -96,9 +96,15 @@ def get_demo_status(*, include_derived_metrics: bool = True) -> dict[str, Any]:
     }
 
 
-def start_demo(user: AuthenticatedUser, *, include_derived_metrics: bool = True) -> dict[str, Any]:
-    """Reset to clean baseline and activate Step 1 of Guided Demo Mode."""
-    seed_database(force_reset=True)
+def start_demo(
+    user: AuthenticatedUser,
+    *,
+    include_derived_metrics: bool = True,
+    reset_baseline: bool = True,
+) -> dict[str, Any]:
+    """Activate Step 1, optionally rebuilding the reproducible synthetic baseline."""
+    if reset_baseline:
+        seed_database(force_reset=True)
     db = get_db()
     now_iso = datetime.now(timezone.utc).isoformat()
     with db.session(immediate=True) as conn:
@@ -117,7 +123,11 @@ def start_demo(user: AuthenticatedUser, *, include_derived_metrics: bool = True)
             facility_id=DEMO_TARGET[0],
             medicine_id=DEMO_TARGET[1],
             new_state="step_1_baseline_healthy",
-            reason="Started guided Live Hackathon Demonstration Mode from clean synthetic baseline.",
+            reason=(
+                "Started guided Live Hackathon Demonstration Mode from clean synthetic baseline."
+                if reset_baseline
+                else "Started guided Live Hackathon Demonstration Mode using the current synthetic network state."
+            ),
         )
     return get_demo_status(include_derived_metrics=include_derived_metrics)
 

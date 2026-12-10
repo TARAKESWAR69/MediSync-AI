@@ -34,8 +34,6 @@ if ("serviceWorker" in navigator && import.meta.env.PROD) {
 
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("MediSync root element is missing");
-const startupWindow = window as Window & { __medisyncStartupTimer?: number };
-window.clearTimeout(startupWindow.__medisyncStartupTimer);
 rootElement.replaceChildren();
 
 ReactDOM.createRoot(rootElement).render(

@@ -26,8 +26,8 @@ def demo_start(
     fast: bool = Query(default=False),
     user: AuthenticatedUser = Depends(require_permission("demo:control")),
 ) -> dict[str, Any]:
-    """Start the guided Live Hackathon Demonstration from a clean synthetic baseline."""
-    return start_demo(user, include_derived_metrics=not fast)
+    """Start the guided demo, optionally skipping the baseline reseed for fast launch."""
+    return start_demo(user, include_derived_metrics=not fast, reset_baseline=not fast)
 
 
 @router.post("/step")

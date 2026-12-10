@@ -42,6 +42,11 @@ function WorkspaceShell() {
   const userFacilityId = user?.facility_id ?? null;
 
   useEffect(() => {
+    const startupWindow = window as Window & { __medisyncStartupTimer?: number };
+    window.clearTimeout(startupWindow.__medisyncStartupTimer);
+  }, []);
+
+  useEffect(() => {
     if (!userId) return;
     setVisitedSections(new Set<NavSection>(["overview", section]));
     const timer = window.setTimeout(() => {
