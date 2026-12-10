@@ -15,6 +15,17 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "charts-vendor": ["recharts"],
+          "map-vendor": ["leaflet"],
+          "export-vendor": ["jspdf", "html-to-image"],
+        },
+      },
+    },
+  },
   test: {
     environment: "jsdom",
     globals: true,

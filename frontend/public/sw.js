@@ -1,9 +1,8 @@
-const CACHE_NAME = "medisync-ai-shell-v1";
-const STATIC_ASSETS = ["/", "/index.html", "/manifest.json", "/favicon.svg"];
+const CACHE_NAME = "medisync-ai-assets-v2";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {})
+    caches.open(CACHE_NAME).catch(() => {})
   );
   self.skipWaiting();
 });
@@ -22,6 +21,9 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET" || req.url.includes("/api/")) {
     return;
   }
+  const url = new URL(req.url);
+  // Keep the HTML shell fresh so it cannot point at bundles from another build.
+  if (url.origin !== self.location.origin || !url.pathname.startsWith("/assets/")) return;
   event.respondWith(
     fetch(req)
       .then((res) => {
