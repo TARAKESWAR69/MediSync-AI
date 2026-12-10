@@ -17,7 +17,7 @@ import {
   Button,
   Card,
   ErrorBanner,
-  LoadingState,
+  SectionLoadingSkeleton,
   SeverityBadge,
   StatusPill,
 } from "../components/ui/Primitives";
@@ -175,7 +175,7 @@ export function TransfersPage({
     }
   };
 
-  if (loading && !data) return <LoadingState label={t.transfers.loading} />;
+  if (loading && !data) return <SectionLoadingSkeleton label={t.transfers.loading} />;
   if (error && !data) return <ErrorBanner message={error} onRetry={load} />;
 
   const rawProposals = (data?.items || []).filter((p) => ACTIVE_TRANSFER_STATUSES.has(p.status));

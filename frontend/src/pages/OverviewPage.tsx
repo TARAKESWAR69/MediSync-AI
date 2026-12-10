@@ -24,7 +24,7 @@ import {
   Button,
   Card,
   ErrorBanner,
-  LoadingState,
+  SectionLoadingSkeleton,
   StatusPill,
 } from "../components/ui/Primitives";
 import { CapsuleLoader } from "../components/ui/CapsuleLoader";
@@ -299,7 +299,7 @@ export function OverviewPage({
     }
   };
 
-  if (loading && !data) return <LoadingState label={t.common.loading} />;
+  if (loading && !data) return <SectionLoadingSkeleton label={t.common.loading} />;
   if (error && !data) return <ErrorBanner message={error} onRetry={load} />;
   if (!data) return null;
 

@@ -8,7 +8,7 @@ import type { DemoStatus, DemoTourFocus, MoreSubSection, NavSection } from "./ty
 import { AppShell } from "./components/layout/AppShell";
 import { AmbientBotanicalBackground } from "./components/layout/AmbientBotanicalBackground";
 import { DemoBanner } from "./components/layout/DemoBanner";
-import { ErrorBanner, LoadingState } from "./components/ui/Primitives";
+import { ErrorBanner, LoadingState, SectionLoadingSkeleton } from "./components/ui/Primitives";
 import { OverviewPage } from "./pages/OverviewPage";
 
 const InventoryPage = lazy(() => import("./pages/InventoryPage").then((m) => ({ default: m.InventoryPage })));
@@ -222,17 +222,7 @@ function WorkspaceShell() {
         />
       )}
 
-      <Suspense fallback={
-        <div role="status" aria-busy="true" aria-label={t.common.loading} className="min-h-[60vh] space-y-5 py-2">
-          <div className="h-8 w-56 animate-pulse rounded-lg bg-[var(--border-subtle)]/60" />
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {Array.from({ length: 4 }, (_, index) => (
-              <div key={index} className="h-24 animate-pulse rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]" />
-            ))}
-          </div>
-          <div className="h-64 animate-pulse rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]" />
-        </div>
-      }>
+      <Suspense fallback={<SectionLoadingSkeleton label={t.common.loading} />}>
       <div key={user.id}>
         <div className={section === "overview" ? "block" : "hidden"} aria-hidden={section !== "overview"}>
           <OverviewPage

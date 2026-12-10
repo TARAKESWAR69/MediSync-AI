@@ -30,8 +30,8 @@ import {
   ConfidenceBadge,
   Drawer,
   ErrorBanner,
-  LoadingState,
   PaginationBar,
+  SectionLoadingSkeleton,
   SeverityBadge,
 } from "../components/ui/Primitives";
 
@@ -541,7 +541,7 @@ export function ShortagesPage({
             </select>
           </div>
 
-          {loading && !radar && <LoadingState label={t.shortages.loadingRadar} />}
+          {loading && !radar && <SectionLoadingSkeleton label={t.shortages.loadingRadar} />}
           {error && !radar && <ErrorBanner message={error} onRetry={loadRadar} />}
 
           {radar && (

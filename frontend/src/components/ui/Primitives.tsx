@@ -27,6 +27,25 @@ export function Card({
   );
 }
 
+export function SectionLoadingSkeleton({ label = "Loading" }: { label?: string }) {
+  return (
+    <div role="status" aria-busy="true" aria-label={label} className="space-y-4 py-3">
+      <span className="sr-only">{label}</span>
+      <div className="h-7 w-48 animate-pulse rounded-lg bg-[var(--border-subtle)]/60" />
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {Array.from({ length: 3 }, (_, index) => (
+          <div key={index} className="h-20 animate-pulse rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]" />
+        ))}
+      </div>
+      <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+        {Array.from({ length: 4 }, (_, index) => (
+          <div key={index} className="h-10 animate-pulse rounded-lg bg-[var(--border-subtle)]/40" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function Button({
   children,
   variant = "primary",

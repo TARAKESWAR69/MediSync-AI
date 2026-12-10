@@ -29,8 +29,8 @@ import {
   Card,
   Drawer,
   ErrorBanner,
-  LoadingState,
   PaginationBar,
+  SectionLoadingSkeleton,
   SeverityBadge,
   StatusPill,
 } from "../components/ui/Primitives";
@@ -513,7 +513,7 @@ export function InventoryPage({
         </div>
       )}
 
-      {loading && !hasLoaded && <LoadingState />}
+      {loading && !hasLoaded && <SectionLoadingSkeleton label={t.common.loading} />}
       {error && !hasLoaded && <ErrorBanner message={error} onRetry={loadData} />}
 
       {/* Stock List */}
@@ -1076,4 +1076,3 @@ export function InventoryPage({
     </div>
   );
 }
-

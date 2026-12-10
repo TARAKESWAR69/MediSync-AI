@@ -40,7 +40,7 @@ import {
   Button,
   Card,
   ErrorBanner,
-  LoadingState,
+  SectionLoadingSkeleton,
 } from "../components/ui/Primitives";
 
 interface ProcurementRec {
@@ -494,7 +494,7 @@ export function MorePage({
         </div>
       )}
 
-      {loading && !hasSubData && <LoadingState />}
+      {loading && !hasSubData && <SectionLoadingSkeleton label={t.common.loading} />}
       {error && !hasSubData && <ErrorBanner message={error} />}
 
       {activeSub === "procurement" && proc && (() => {
@@ -1062,4 +1062,3 @@ export function MorePage({
     </div>
   );
 }
-
