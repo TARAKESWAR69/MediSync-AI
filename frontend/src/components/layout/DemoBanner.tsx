@@ -51,7 +51,7 @@ export function DemoBanner({ demo, busy, onStep, onReset, onClose }: DemoBannerP
           </div>
           <div className="flex items-center gap-1 shrink-0">
             {activeStep < 6 && (
-              <Button size="sm" variant="primary" className="h-7 px-2.5 text-xs" disabled={busy} onClick={() => onStep()}>
+              <Button size="sm" variant="primary" className="h-7 px-2.5 text-xs" onClick={() => onStep()}>
                 {t.demo.nextStage} <ArrowRight className="h-3 w-3" />
               </Button>
             )}
@@ -101,7 +101,6 @@ export function DemoBanner({ demo, busy, onStep, onReset, onClose }: DemoBannerP
                 <div key={stepNum} className="flex items-center flex-1 last:flex-none">
                   <button
                     type="button"
-                    disabled={busy}
                     title={`${t.demo.step} ${stepNum}`}
                     aria-label={`${t.demo.step} ${stepNum}`}
                     onClick={() => onStep(stepNum)}
@@ -190,7 +189,7 @@ export function DemoBanner({ demo, busy, onStep, onReset, onClose }: DemoBannerP
             size="sm"
             variant="outline"
             className="h-8 px-2.5 text-xs"
-            disabled={busy || activeStep <= 1}
+            disabled={activeStep <= 1}
             onClick={() => onStep(activeStep - 1)}
           >
             <ArrowLeft className="h-3.5 w-3.5" /> {t.demo.back}
@@ -200,7 +199,6 @@ export function DemoBanner({ demo, busy, onStep, onReset, onClose }: DemoBannerP
               size="sm"
               variant="primary"
               className="h-8 px-3 text-xs font-semibold"
-              disabled={busy}
               onClick={() => onStep()}
             >
               {t.demo.nextStage} <ArrowRight className="h-3.5 w-3.5" />

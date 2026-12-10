@@ -24,6 +24,7 @@ import {
   Button,
   Card,
   ErrorBanner,
+  PaginationBar,
   SectionLoadingSkeleton,
   StatusPill,
 } from "../components/ui/Primitives";
@@ -181,6 +182,11 @@ export function OverviewPage({
   );
   const [liveBrief, setLiveBrief] = useState<DashboardAIBrief | null>(null);
   const [focusTab, setFocusTab] = useState<"shortages" | "transfers" | "all">("shortages");
+  const [focusPage, setFocusPage] = useState(1);
+  const selectFocusTab = (tab: typeof focusTab) => {
+    setFocusTab(tab);
+    setFocusPage(1);
+  };
   const [askOpen, setAskOpen] = useState(false);
   const [aiQuestion, setAiQuestion] = useState("");
   const [aiAsking, setAiAsking] = useState(false);
@@ -333,7 +339,7 @@ export function OverviewPage({
       label: t.overview.shortageAlerts,
       value: nh.shortage_alerts,
       color: nh.shortage_alerts > 0 ? "text-[#B42D2D] dark:text-[#FCA5A5]" : "text-[#2E7D5B]",
-      onClick: () => setFocusTab("shortages"),
+      onClick: () => selectFocusTab("shortages"),
     },
     {
       label: t.overview.medicinesAttention,
@@ -345,7 +351,7 @@ export function OverviewPage({
       label: t.overview.pendingTransfers,
       value: nh.pending_transfers,
       color: "text-[var(--accent-text)]",
-      onClick: () => setFocusTab("transfers"),
+      onClick: () => selectFocusTab("transfers"),
     },
   ];
 
@@ -384,6 +390,14 @@ export function OverviewPage({
   const lowStockCount = lowStockAlerts.length;
   const hasRichLists = lowStockCount > 0 || activePendingTransfers.length > 0;
   const totalCount = lowStockAlerts.length + activePendingTransfers.length;
+  const activeAlertTotal = focusTab === "shortages"
+    ? lowStockAlerts.length
+    : focusTab === "transfers"
+      ? activePendingTransfers.length
+      : totalCount;
+  const activePageCount = Math.max(1, Math.ceil(activeAlertTotal / 6));
+  const activePage = Math.min(focusPage, activePageCount);
+  const pageStart = (activePage - 1) * 6;
 
   type UnifiedActionItem =
     | {
@@ -588,7 +602,7 @@ export function OverviewPage({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setFocusTab(tab.id as typeof focusTab)}
+                onClick={() => selectFocusTab(tab.id as typeof focusTab)}
                 className={`rounded-md px-2.5 py-1 font-medium cursor-pointer transition-colors ${
                   focusTab === tab.id
                     ? "bg-[var(--accent-primary)] text-white"
@@ -604,7 +618,7 @@ export function OverviewPage({
         <div className="divide-y divide-[var(--border-subtle)]">
           {focusTab === "all" &&
             (hasRichLists ? (
-              unifiedAllRows.slice(0, 6).map((entry) => {
+              unifiedAllRows.slice(pageStart, pageStart + 6).map((entry) => {
                 if (entry.kind === "low_stock") {
                   const item = entry.item;
                   return (
@@ -694,7 +708,7 @@ export function OverviewPage({
             (shortageRows.length === 0 ? (
               <p className="p-6 text-sm text-[#2E7D5B]">{t.overview.noImmediateShortages}</p>
             ) : (
-              shortageRows.slice(0, 6).map((item) => {
+              shortageRows.slice(pageStart, pageStart + 6).map((item) => {
                 const tier = getStockBadgeTier(item.current_stock, item.safety_stock);
                 return (
                   <div
@@ -732,7 +746,7 @@ export function OverviewPage({
             (transferRows.length === 0 ? (
               <p className="p-6 text-sm text-[var(--text-secondary)]">{t.overview.noRedistributionNeeded}</p>
             ) : (
-              transferRows.slice(0, 6).map((move) => {
+              transferRows.slice(pageStart, pageStart + 6).map((move) => {
                 const canReview =
                   hasPermission("redistribution:approve") ||
                   (hasPermission("redistribution:approve_facility") &&
@@ -803,6 +817,14 @@ export function OverviewPage({
               })
             ))}
         </div>
+        {activeAlertTotal > 6 && (
+          <PaginationBar
+            page={activePage - 1}
+            pageSize={6}
+            total={activeAlertTotal}
+            onPageChange={(page) => setFocusPage(page + 1)}
+          />
+        )}
       </Card>
 
       {/* Network Health & Recent Activity */}

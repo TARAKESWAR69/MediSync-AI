@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { MotionConfig } from "framer-motion";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
@@ -30,6 +30,10 @@ function WorkspaceShell() {
   const [demoPanelOpen, setDemoPanelOpen] = useState(false);
   const [demoStatus, setDemoStatus] = useState<DemoStatus | null>(null);
   const [demoBusy, setDemoBusy] = useState(false);
+  const demoStepRef = useRef(1);
+  const pendingDemoStepRef = useRef<number | null>(null);
+  const demoStepSyncInFlightRef = useRef(false);
+  const demoStepSyncTimerRef = useRef<number | null>(null);
   const [shortageTarget, setShortageTarget] = useState<{ medicineId: string; facilityId?: string } | null>(null);
   const [inventoryTarget, setInventoryTarget] = useState<{ medicineName: string; facilityName?: string } | null>(null);
 
@@ -46,14 +50,24 @@ function WorkspaceShell() {
 
   useEffect(() => {
     if (!demoTourFocus) return;
-    const timer = window.setTimeout(() => {
+    const frame = window.requestAnimationFrame(() => {
       const targetEl = document.querySelector("[data-tour-target]");
       if (targetEl && typeof targetEl.scrollIntoView === "function") {
-        targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        targetEl.scrollIntoView({ behavior: "auto", block: "center" });
       }
-    }, 120);
-    return () => window.clearTimeout(timer);
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [demoTourFocus?.step, section, inventorySubTab, shortageSubTab, transfersSubTab, refreshKey]);
+
+  useEffect(() => {
+    if (demoStatus) demoStepRef.current = demoStatus.current_step;
+  }, [demoStatus?.current_step]);
+
+  useEffect(() => () => {
+    if (demoStepSyncTimerRef.current !== null) {
+      window.clearTimeout(demoStepSyncTimerRef.current);
+    }
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -151,6 +165,48 @@ function WorkspaceShell() {
     }
   };
 
+  const scheduleDemoStepSync = () => {
+    if (demoStepSyncTimerRef.current !== null) {
+      window.clearTimeout(demoStepSyncTimerRef.current);
+    }
+    demoStepSyncTimerRef.current = window.setTimeout(() => {
+      demoStepSyncTimerRef.current = null;
+      void syncPendingDemoStep();
+    }, 140);
+  };
+
+  const syncPendingDemoStep = async () => {
+    if (demoStepSyncInFlightRef.current || pendingDemoStepRef.current === null) return;
+    const targetStep = pendingDemoStepRef.current;
+    pendingDemoStepRef.current = null;
+    demoStepSyncInFlightRef.current = true;
+    try {
+      const res = await apiPost<DemoStatus>(`/api/demo/step?target_step=${targetStep}`);
+      if (demoStepRef.current === targetStep && pendingDemoStepRef.current === null) {
+        setDemoStatus({ ...res, current_step: targetStep });
+        bumpRefresh();
+      }
+    } catch {
+      if (demoStepRef.current === targetStep && pendingDemoStepRef.current === null) {
+        void apiGet<DemoStatus>("/api/demo/status")
+          .then((res) => {
+            if (pendingDemoStepRef.current !== null || demoStepRef.current !== targetStep) return;
+            demoStepRef.current = res.data.current_step;
+            setDemoStatus(res.data);
+            routeForDemoStep(res.data.current_step);
+          })
+          .catch(() => undefined);
+      }
+    } finally {
+      demoStepSyncInFlightRef.current = false;
+      if (pendingDemoStepRef.current !== null) {
+        scheduleDemoStepSync();
+      } else {
+        setDemoBusy(false);
+      }
+    }
+  };
+
   const launchDemo = async () => {
     setDemoBusy(true);
     setDemoPanelOpen(true);
@@ -170,17 +226,15 @@ function WorkspaceShell() {
     }
   };
 
-  const stepDemo = async (targetStep?: number) => {
+  const stepDemo = (targetStep?: number) => {
+    const nextStep = Math.max(1, Math.min(6, targetStep ?? demoStepRef.current + 1));
+    if (nextStep === demoStepRef.current) return;
+    demoStepRef.current = nextStep;
+    pendingDemoStepRef.current = nextStep;
+    setDemoStatus((current) => current ? { ...current, current_step: nextStep } : current);
+    routeForDemoStep(nextStep);
     setDemoBusy(true);
-    try {
-      const qs = targetStep ? `?target_step=${targetStep}` : "";
-      const res = await apiPost<DemoStatus>(`/api/demo/step${qs}`);
-      setDemoStatus(res);
-      routeForDemoStep(res.current_step);
-      bumpRefresh();
-    } finally {
-      setDemoBusy(false);
-    }
+    scheduleDemoStepSync();
   };
 
   const resetDemo = async () => {
