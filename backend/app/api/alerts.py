@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.auth.rbac import AuthenticatedUser, require_permission
 from app.models.schemas import AlertActionRequest
-from app.services.alerts import sync_and_list_alerts, update_alert_status
+from app.services.alerts import list_alerts, update_alert_status
 
 
 router = APIRouter(prefix="/api/alerts", tags=["Alerts"])
@@ -20,7 +20,7 @@ def get_alerts(
     user: AuthenticatedUser = Depends(require_permission("alerts:read")),
 ) -> list[dict[str, Any]]:
     """Return deduplicated, role-aware operational alerts."""
-    return sync_and_list_alerts(user, include_resolved=include_resolved)
+    return list_alerts(user, include_resolved=include_resolved)
 
 
 @router.post("/{alert_id}/status")

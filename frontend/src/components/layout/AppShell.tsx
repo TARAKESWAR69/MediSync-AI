@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { DEMO_ROLE_ACCOUNTS, useAuth } from "../../context/AuthContext";
 import { useI18n } from "../../i18n";
-import { apiGet, apiPost, getCachedApiData, isApiCacheFresh } from "../../lib/api";
+import { apiGet, apiPost, getCachedApiData, invalidateApiCache, isApiCacheFresh } from "../../lib/api";
 import { cn, formatIndianDateTime, formatUserFirstName } from "../../lib/utils";
 import type { AlertItem, NavSection } from "../../types/api";
 import { AlertCard } from "../ui/AlertCard";
@@ -72,6 +72,15 @@ export function AppShell({
 
   useEffect(() => {
     loadAlerts();
+  }, [user?.id, user?.role]);
+
+  useEffect(() => {
+    const handleOverviewUpdated = () => {
+      invalidateApiCache("/api/alerts");
+      loadAlerts();
+    };
+    window.addEventListener("medisync-overview-updated", handleOverviewUpdated);
+    return () => window.removeEventListener("medisync-overview-updated", handleOverviewUpdated);
   }, [user?.id, user?.role]);
 
   useEffect(() => {

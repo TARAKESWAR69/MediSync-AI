@@ -230,6 +230,7 @@ export function OverviewPage({
     apiGet<OverviewResponse>(overviewPath)
       .then((res) => {
         setData(res.data);
+        window.dispatchEvent(new Event("medisync-overview-updated"));
         if (res.data.ai_brief) {
           void fetchLiveBrief();
         }

@@ -20,6 +20,35 @@ def _clean_facility_name(name: str) -> str:
     return name.replace(" (Synthetic)", "").strip()
 
 
+def list_alerts(user: AuthenticatedUser, include_resolved: bool = False) -> list[dict[str, Any]]:
+    """Read already-synchronized alerts without running predictive calculations."""
+    db = get_db()
+    status_clause = "" if include_resolved else "WHERE status IN ('active', 'acknowledged')"
+    with db.read_only() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT * FROM alerts
+            {status_clause}
+            ORDER BY
+                CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'moderate' THEN 2 ELSE 3 END,
+                created_at DESC
+            LIMIT 80
+            """
+        ).fetchall()
+
+    visible: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        roles = json.loads(item.pop("target_roles_json") or "[]")
+        item["target_roles"] = roles
+        if user.role not in roles:
+            continue
+        if user.role == "hospital_admin" and user.facility_id and item["facility_id"] not in (None, user.facility_id):
+            continue
+        visible.append(item)
+    return visible
+
+
 def sync_and_list_alerts(user: AuthenticatedUser, include_resolved: bool = False) -> list[dict[str, Any]]:
     """Synchronize deduplicated operational alerts and return role-appropriate items."""
     db = get_db()
@@ -147,29 +176,7 @@ def sync_and_list_alerts(user: AuthenticatedUser, include_resolved: bool = False
                     (now_iso, ar["id"]),
                 )
 
-        status_clause = "" if include_resolved else "WHERE status IN ('active', 'acknowledged')"
-        rows = conn.execute(
-            f"""
-            SELECT * FROM alerts
-            {status_clause}
-            ORDER BY
-                CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'moderate' THEN 2 ELSE 3 END,
-                created_at DESC
-            LIMIT 80
-            """
-        ).fetchall()
-
-    visible: list[dict[str, Any]] = []
-    for r in rows:
-        item = dict(r)
-        roles = json.loads(item.pop("target_roles_json") or "[]")
-        item["target_roles"] = roles
-        if user.role not in roles:
-            continue
-        if user.role == "hospital_admin" and user.facility_id and item["facility_id"] not in (None, user.facility_id):
-            continue
-        visible.append(item)
-    return visible
+    return list_alerts(user, include_resolved=include_resolved)
 
 
 def update_alert_status(

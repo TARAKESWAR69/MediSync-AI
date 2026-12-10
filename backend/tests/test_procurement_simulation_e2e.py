@@ -23,6 +23,21 @@ def test_fast_guided_demo_start_skips_full_baseline_reseed(client: TestClient, m
     assert response.json()["current_step"] == 1
 
 
+def test_alert_list_does_not_run_predictive_synchronization(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    headers = login_as(client, "admin_ananya")
+
+    from app.services import alerts
+
+    def fail_if_recomputed(*_: object, **__: object) -> list[dict[str, object]]:
+        raise AssertionError("listing alerts must not recalculate network predictions")
+
+    monkeypatch.setattr(alerts, "evaluate_network_risk", fail_if_recomputed)
+    response = client.get("/api/alerts", headers=headers)
+
+    assert response.status_code == 200, response.text
+    assert isinstance(response.json(), list)
+
+
 def test_procurement_accounts_for_open_pos_and_creates_simulated_order(client: TestClient) -> None:
     headers = login_as(client, "scm_arjun")
     resp = client.get("/api/procurement/recommendations", headers=headers)
@@ -307,6 +322,9 @@ def test_two_stage_transfer_in_transit_history_and_alert_resolution(client: Test
     assert all(m.get("unit") for m in movements)
 
     # 2. Find a critical stockout alert and generate matching redistribution proposal
+    # Overview synchronizes derived alerts; listing them is a cheap read-only operation.
+    overview = client.get("/api/overview", headers=admin_headers)
+    assert overview.status_code == 200
     alerts_before = client.get("/api/alerts", headers=admin_headers).json()
     assert all("(Synthetic)" not in a["message"] for a in alerts_before)
     crit_alert = next(a for a in alerts_before if a["category"] == "stockout_risk" and a["severity"] == "critical")
