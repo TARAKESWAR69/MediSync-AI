@@ -1,6 +1,4 @@
 import { useRef, useState } from "react";
-import { toPng } from "html-to-image";
-import { jsPDF } from "jspdf";
 import { CheckCircle2, Download, FileText, Image as ImageIcon, PackageCheck, X } from "lucide-react";
 import { Button } from "./Primitives";
 import { cleanFacilityName, formatIndianDate, formatINR } from "../../lib/utils";
@@ -32,6 +30,11 @@ interface POReceiptModalProps {
   downloadPdfLabel?: string;
   downloadPngLabel?: string;
   closeLabel?: string;
+}
+
+async function renderReceiptImage(element: HTMLDivElement) {
+  const { toPng } = await import("html-to-image");
+  return toPng(element, { pixelRatio: 2, backgroundColor: "#ffffff", cacheBust: true });
 }
 
 function triggerDownload(href: string, filename: string) {
@@ -71,11 +74,7 @@ export function POReceiptModal({
     setExporting("png");
     setExportError(null);
     try {
-      const dataUrl = await toPng(printableRef.current, {
-        pixelRatio: 2,
-        backgroundColor: "#ffffff",
-        cacheBust: true,
-      });
+      const dataUrl = await renderReceiptImage(printableRef.current);
       triggerDownload(dataUrl, `${order.po_number}_Receipt.png`);
     } catch (err) {
       setExportError(err instanceof Error ? err.message : "Could not export PNG receipt.");
@@ -88,15 +87,12 @@ export function POReceiptModal({
     setExporting("pdf");
     setExportError(null);
     try {
+      const { jsPDF } = await import("jspdf");
       const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
       let usedImage = false;
       if (printableRef.current) {
         try {
-          const dataUrl = await toPng(printableRef.current, {
-            pixelRatio: 2,
-            backgroundColor: "#ffffff",
-            cacheBust: true,
-          });
+          const dataUrl = await renderReceiptImage(printableRef.current);
           const imgProps = doc.getImageProperties(dataUrl);
           const pageWidth = doc.internal.pageSize.getWidth();
           const margin = 12;

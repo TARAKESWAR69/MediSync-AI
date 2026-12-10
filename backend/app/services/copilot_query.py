@@ -74,3 +74,21 @@ def match_region(ql: str) -> str | None:
         if contains_token(ql, reg):
             return reg
     return None
+
+
+_HORIZON_FOLLOWUP = re.compile(
+    r"(?:(?:what|how) about |and )?(?:in |over |for |the next )*"
+    r"(?:[0-9]+[ -]*days?|tomorrow|24[ -]*(?:hours?|h))[?.! ]*",
+    re.IGNORECASE,
+)
+
+
+def resolve_question(question: str, history: list[dict[str, str]] | None) -> str:
+    """Reuse the last user topic for a time-only follow-up and recompute live data."""
+    if not _HORIZON_FOLLOWUP.fullmatch(question):
+        return question
+    for message in reversed((history or [])[-6:]):
+        previous = message["text"].strip()
+        if message["role"] == "user" and previous and not _HORIZON_FOLLOWUP.fullmatch(previous):
+            return previous
+    return question

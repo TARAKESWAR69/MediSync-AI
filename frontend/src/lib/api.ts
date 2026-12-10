@@ -32,7 +32,7 @@ export function getStoredToken(): string | null {
 let memoryToken: string | null = null;
 
 export function setStoredToken(token: string | null): void {
-  const existingToken = storageGet(TOKEN_KEY);
+  const existingToken = getStoredToken();
   if (existingToken !== token) {
     memoryCache.clear();
     inflightGets.clear();
@@ -48,15 +48,15 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
-export function getCachedApiData<T>(path: string, maxAgeMs = Infinity): T | undefined {
+function readCache(path: string): MemoryCacheEntry | undefined {
   let entry = memoryCache.get(path);
   if (!entry) {
     try {
       const raw = storageGet(`${CACHE_PREFIX}${path}`);
       if (raw) {
-        const cached = JSON.parse(raw) as CachedEnvelope<T>;
+        const cached = JSON.parse(raw) as CachedEnvelope<unknown>;
         const fetchedAt = Date.parse(cached.cachedAt);
-        if (!Number.isFinite(fetchedAt)) throw new Error("Invalid cache timestamp");
+        if (!("data" in cached) || !Number.isFinite(fetchedAt)) throw new Error("Invalid cache timestamp");
         entry = { data: cached.data, fetchedAt };
         memoryCache.set(path, entry);
       }
@@ -64,6 +64,11 @@ export function getCachedApiData<T>(path: string, maxAgeMs = Infinity): T | unde
       storageRemove(`${CACHE_PREFIX}${path}`);
     }
   }
+  return entry;
+}
+
+export function getCachedApiData<T>(path: string, maxAgeMs = Infinity): T | undefined {
+  const entry = readCache(path);
   if (!entry) return undefined;
   if (maxAgeMs !== Infinity && Date.now() - entry.fetchedAt > maxAgeMs) {
     return undefined;
@@ -121,8 +126,11 @@ export async function apiGet<T>(path: string): Promise<FetchResult<T>> {
     return existing as Promise<FetchResult<T>>;
   }
 
+  const token = getStoredToken();
+  function checkSession() {
+    if (token !== getStoredToken()) throw new ApiError(401, "The active session changed.");
+  }
   const requestPromise = (async (): Promise<FetchResult<T>> => {
-    const token = getStoredToken();
     const url = `${API_BASE}${path}`;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), API_REQUEST_TIMEOUT_MS);
@@ -144,6 +152,7 @@ export async function apiGet<T>(path: string): Promise<FetchResult<T>> {
         throw new ApiError(res.status, detail);
       }
       const data = (await res.json()) as T;
+      checkSession();
       memoryCache.set(path, { data, fetchedAt: Date.now() });
       try {
         const env: CachedEnvelope<T> = { cachedAt: new Date().toISOString(), data };
@@ -154,20 +163,20 @@ export async function apiGet<T>(path: string): Promise<FetchResult<T>> {
       window.dispatchEvent(new CustomEvent("medisync-connectivity", { detail: { stale: false } }));
       return { data, fromCache: false };
     } catch (err) {
+      checkSession();
       if (err instanceof ApiError) {
         throw err;
       }
       // Network unreachable: serve read-only cached snapshot if available and mark stale clearly
-      const cachedRaw = storageGet(`${CACHE_PREFIX}${path}`);
-      if (cachedRaw) {
-        const parsed = JSON.parse(cachedRaw) as CachedEnvelope<T>;
-        memoryCache.set(path, { data: parsed.data, fetchedAt: Date.now() });
+      const cached = readCache(path);
+      if (cached) {
+        const cachedAt = new Date(cached.fetchedAt).toISOString();
         window.dispatchEvent(
           new CustomEvent("medisync-connectivity", {
-            detail: { stale: true, cachedAt: parsed.cachedAt },
+            detail: { stale: true, cachedAt },
           })
         );
-        return { data: parsed.data, fromCache: true, cachedAt: parsed.cachedAt };
+        return { data: cached.data as T, fromCache: true, cachedAt };
       }
       window.dispatchEvent(new CustomEvent("medisync-connectivity", { detail: { stale: true } }));
       throw new ApiError(0, "Network unreachable and no cached snapshot is available for this view.");
@@ -175,7 +184,7 @@ export async function apiGet<T>(path: string): Promise<FetchResult<T>> {
       window.clearTimeout(timeout);
     }
   })().finally(() => {
-    inflightGets.delete(path);
+    if (inflightGets.get(path) === requestPromise) inflightGets.delete(path);
   });
 
   inflightGets.set(path, requestPromise as Promise<FetchResult<unknown>>);

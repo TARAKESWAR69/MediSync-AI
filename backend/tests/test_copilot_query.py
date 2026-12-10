@@ -36,4 +36,12 @@ def test_offline_query_uses_facility_and_medicine(client, monkeypatch):
     assert result["horizon_days"] == 11
     assert result["citations"]
     assert {row["facility_id"] for row in result["citations"]} == {facility["id"]}
+    followup = client.post("/api/copilot/query", headers=headers, json={
+        "question": "What about in 3 days?",
+        "history": [{"role": "user", "text": question}, {"role": "assistant", "text": result["answer"]}],
+    })
+    assert followup.status_code == 200
+    assert followup.json()["horizon_days"] == 3
+    assert followup.json()["intent"] == "medicine_stock"
+    assert followup.json()["citations"] == result["citations"]
     assert client.post("/api/copilot/query", headers=headers, json={"question": "  "}).status_code == 422

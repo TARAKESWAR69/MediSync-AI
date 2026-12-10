@@ -22,7 +22,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("MEDISYNC_JWT_SECRET", "test-only-ephemeral-secret-key-at-least-32-bytes")
 
     for variable in ("GEMINI_API_KEY", "GEMINI_API_KEY_FALLBACK_1", "GEMINI_API_KEY_FALLBACK_2",
-                     "TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN"):
+                     "VERCEL", "TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN"):
         monkeypatch.delenv(variable, raising=False)
 
     # Reset singleton db manager

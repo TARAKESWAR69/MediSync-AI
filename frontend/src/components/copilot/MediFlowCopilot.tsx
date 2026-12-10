@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Bot, Maximize2, Minimize2, Send, Trash2 } from "lucide-react";
 import { useI18n } from "../../i18n";
+import { en } from "../../i18n/en";
+import { useAuth } from "../../context/AuthContext";
+import { storageGet, storageRemove, storageSet } from "../../lib/storage";
 import { apiPost } from "../../lib/api";
 import { Button } from "../ui/Primitives";
 import { MarkdownText } from "../ui/MarkdownText";
@@ -24,39 +27,65 @@ interface ChatMessage {
 
 const STORAGE_KEY = "medisync_ai_copilot_messages_v1";
 
-function loadSavedMessages(): ChatMessage[] {
+function loadSavedMessages(key: string): ChatMessage[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = storageGet(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.slice(-40).filter((m) =>
+      m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string" &&
+      (!m.meta || (typeof m.meta.intent === "string" && Array.isArray(m.meta.citations)))
+    );
   } catch {
     return [];
   }
 }
 
 export function MediFlowCopilot({ horizonDays }: { horizonDays: number }) {
+  const { user } = useAuth();
+  const storageKey = STORAGE_KEY + ":" + (user?.username ?? "guest");
+  return <Conversation key={storageKey} storageKey={storageKey} horizonDays={horizonDays} />;
+}
+
+function Conversation({ storageKey, horizonDays }: { storageKey: string; horizonDays: number }) {
   const { lang, t } = useI18n();
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>(loadSavedMessages);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => loadSavedMessages(storageKey));
+  const panelRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(messages));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [messages]);
+    // Legacy shared history has no account identifier.
+    storageRemove(STORAGE_KEY);
+    if (messages.length) storageSet(storageKey, JSON.stringify(messages.slice(-40)));
+    else storageRemove(storageKey);
+  }, [messages, storageKey]);
 
   useEffect(() => {
     if (!isFullscreen) return;
+    const trigger = panelRef.current?.querySelector<HTMLButtonElement>("button[aria-pressed]");
+    inputRef.current?.focus();
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Tab") {
+        const controls = panelRef.current?.querySelectorAll<HTMLElement>("button:enabled, input:enabled");
+        if (!controls?.length) return;
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
       if (e.key === "Escape") {
         setIsFullscreen(false);
       }
@@ -64,6 +93,7 @@ export function MediFlowCopilot({ horizonDays }: { horizonDays: number }) {
     window.addEventListener("keydown", onKeyDown);
     return () => {
       document.body.style.overflow = prevOverflow;
+      trigger?.focus();
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [isFullscreen]);
@@ -74,17 +104,17 @@ export function MediFlowCopilot({ horizonDays }: { horizonDays: number }) {
     }
   }, [messages, loading]);
 
-  const ask = async (text: string) => {
+  const ask = async (text: string, query = text) => {
     const trimmed = text.trim();
-    if (!trimmed) return;
-    const recentHistory = messages.slice(-6).map((m) => ({ role: m.role, text: m.text }));
+    if (!trimmed || loading) return;
+    const recentHistory = messages.slice(-6).map((m) => ({ role: m.role, text: m.text.slice(0, 2000) }));
     setMessages((prev) => [...prev, { role: "user", text: trimmed }]);
     setQuestion("");
     setLoading(true);
     setError(null);
     try {
       const res = await apiPost<CopilotResponse>("/api/copilot/query", {
-        question: trimmed,
+        question: query.trim(),
         horizon_days: horizonDays,
         history: recentHistory,
         language: lang,
@@ -100,15 +130,11 @@ export function MediFlowCopilot({ horizonDays }: { horizonDays: number }) {
   const clearHistory = () => {
     setMessages([]);
     setError(null);
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // ignore
-    }
   };
 
   return (
     <div
+      ref={panelRef}
       data-testid="mediflow-copilot"
       role={isFullscreen ? "dialog" : undefined}
       aria-modal={isFullscreen ? true : undefined}
@@ -147,7 +173,8 @@ export function MediFlowCopilot({ horizonDays }: { horizonDays: number }) {
                 variant="ghost"
                 size="sm"
                 onClick={clearHistory}
-                aria-label="Clear chat history"
+                disabled={loading}
+                aria-label={t.copilot.clearLabel}
                 title={t.copilot.clearLabel}
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -159,7 +186,7 @@ export function MediFlowCopilot({ horizonDays }: { horizonDays: number }) {
               variant="outline"
               size="sm"
               onClick={() => setIsFullscreen((prev) => !prev)}
-              aria-label={isFullscreen ? "Exit full screen" : "Enter full screen"}
+              aria-label={isFullscreen ? t.copilot.exitFullScreen : t.copilot.fullScreen}
               aria-pressed={isFullscreen}
               title={isFullscreen ? `${t.copilot.exitFullScreen} (Esc)` : t.copilot.fullScreen}
             >
@@ -180,10 +207,10 @@ export function MediFlowCopilot({ horizonDays }: { horizonDays: number }) {
 
         {/* Suggested Starter Prompts */}
         <div className="flex shrink-0 flex-wrap gap-1.5">
-          {t.copilot.prompts.map((p) => (
+          {t.copilot.prompts.map((p, index) => (
             <button
               key={p}
-              onClick={() => ask(p)}
+              onClick={() => ask(p, en.copilot.prompts[index])}
               disabled={loading}
               className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 text-xs text-[var(--text-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)] cursor-pointer"
             >
@@ -194,6 +221,8 @@ export function MediFlowCopilot({ horizonDays }: { horizonDays: number }) {
 
         {/* Conversation History */}
         <div
+          role="log"
+          aria-label={t.copilot.title}
           className={
             isFullscreen
               ? "flex-1 min-h-0 space-y-2.5 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] p-4"
@@ -231,7 +260,7 @@ export function MediFlowCopilot({ horizonDays }: { horizonDays: number }) {
           <div ref={messagesEndRef} />
         </div>
 
-        {error && <p className="shrink-0 text-xs text-[#DC4545]">{error}</p>}
+        {error && <p role="alert" className="shrink-0 text-xs text-[#DC4545]">{error}</p>}
 
         <form
           onSubmit={(e) => {
@@ -244,6 +273,9 @@ export function MediFlowCopilot({ horizonDays }: { horizonDays: number }) {
             type="text"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
+            ref={inputRef}
+            maxLength={1000}
+            aria-label={t.copilot.placeholder}
             placeholder={t.copilot.placeholder}
             className="flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-2 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
           />

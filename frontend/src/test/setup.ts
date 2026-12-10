@@ -1,4 +1,8 @@
 import "@testing-library/jest-dom";
+import { configure } from "@testing-library/react";
+
+// Navigation includes real lazy-loaded route modules during integration tests.
+configure({ asyncUtilTimeout: 5000 });
 
 // Polyfill Storage & ResizeObserver cleanly for Node v25 + jsdom + Recharts
 class MemoryStorage implements Storage {

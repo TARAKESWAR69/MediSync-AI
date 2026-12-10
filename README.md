@@ -78,6 +78,14 @@ flowchart LR
 
 ---
 
+### Try a facility-specific planning question
+
+Open **Prevent Shortages → Ask MediFlow** and ask “How much Amoxicillin is available at Krishna Valley CHC in 11 days?” The answer identifies the matching facility and medicine, reports current usable stock, and uses the requested planning horizon for the risk estimate. Ask “What about in 3 days?” to recompute the same facility and medicine query over a shorter horizon. Both replies report the stock currently on hand.
+
+Before this update, chats shared one storage key across demo accounts. Opening the updated Copilot clears that unassigned history.
+
+The deterministic path runs locally against the synthetic database. With Gemini configured, the server sends a synthetic network snapshot and up to six recent messages to the provider for an optional explanation. Localized starter buttons select the same supply queries in English, Hindi, and Telugu. Free-text deterministic matching and deterministic answers use English. The browser keeps the latest 40 chat messages per demo account on that device. Switching roles selects that account’s history, and Clear chat removes the current conversation.
+
 ## 7. Key Implemented Capabilities
 
 - Role-based access control (`network_admin`, `hospital_admin`, `pharmacist`, `supply_chain_manager`) enforced server-side on every endpoint.
@@ -113,7 +121,7 @@ Edit `backend/.env` as needed (never commit `.env` or real API keys):
 ### Frontend Setup
 ```powershell
 cd frontend
-npm install
+npm ci
 copy .env.example .env
 ```
 
@@ -144,11 +152,11 @@ The prototype includes 4 pre-seeded synthetic role accounts selectable from the 
 ## 10. Testing
 
 ```powershell
-# Backend tests (Pytest — 25 tests)
+# Backend tests (Pytest)
 cd backend
 .\.venv\Scripts\python.exe -m pytest -v
 
-# Frontend tests & production build (Vitest + TypeScript + Vite — 17 tests)
+# Frontend tests & production build (Vitest + TypeScript + Vite)
 cd ..\frontend
 npm test
 npm run build
@@ -158,8 +166,9 @@ npm run build
 
 ## 11. Deployment
 
-- **Full-stack Vercel deployment**: Use the repository root as the project root. The root FastAPI entrypoint serves the Vite production build and existing /api/* routes on the same domain. See [DEPLOYMENT.md](DEPLOYMENT.md) for Vercel settings and environment variables.
-- **Database**: Vercel's /tmp SQLite database supports reproducible synthetic demo data but is ephemeral and instance-local. It is not persistent production storage.
+- **Local integration** uses SQLite. Build the frontend and run `python -m uvicorn index:app` from the repository root with the backend environment activated to serve both the UI and API on one origin.
+- **Vercel** uses the root `vercel.json` and `index.py`. Configure `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and a private `MEDISYNC_JWT_SECRET` in the project environment. The Vercel database adapter uses Turso for shared state across instances.
+- **Docker Compose** starts the local API and Vite UI with `docker compose up --build` from the repository root. Open `http://localhost:5173`. The frontend container proxies API requests to the backend service.
 
 ---
 

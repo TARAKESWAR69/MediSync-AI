@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { invalidateApiCache } from "../lib/api";
 import App from "../App";
 import { AuthProvider } from "../context/AuthContext";
 import { MediFlowCopilot } from "../components/copilot/MediFlowCopilot";
@@ -121,7 +122,8 @@ const mockExpiry = {
 
 describe("MediSync AI Direct Entry, Formatting & 5-Section UX", () => {
   beforeEach(() => {
-    localStorage.clear();
+    invalidateApiCache();
+    window.localStorage.clear();
     vi.restoreAllMocks();
   });
 
@@ -276,6 +278,10 @@ describe("MediSync AI Direct Entry, Formatting & 5-Section UX", () => {
   });
 
   it("toggles MediFlow Copilot full screen mode with button and Escape key while preserving chat", async () => {
+    const longAnswer = "Inventory evidence. ".repeat(140);
+    window.localStorage.setItem("medisync_ai_copilot_messages_v1:guest", JSON.stringify([
+      { role: "assistant", text: longAnswer },
+    ]));
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -299,7 +305,7 @@ describe("MediSync AI Direct Entry, Formatting & 5-Section UX", () => {
     expect(copilot.className).not.toContain("fixed inset-0");
 
     // Enter full screen
-    const enterBtn = screen.getByRole("button", { name: /Enter full screen/i });
+    const enterBtn = screen.getByRole("button", { name: /^Full screen$/i });
     fireEvent.click(enterBtn);
 
     expect(copilot).toHaveAttribute("role", "dialog");
@@ -308,6 +314,7 @@ describe("MediSync AI Direct Entry, Formatting & 5-Section UX", () => {
 
     // Ask a question while in full screen
     const input = screen.getByPlaceholderText(/Ask MediFlow Copilot/i);
+    expect(input).toHaveFocus();
     fireEvent.change(input, { target: { value: "Show medicines with critical stockout risk." } });
     fireEvent.click(screen.getByRole("button", { name: /^Ask$/i }));
 
@@ -315,13 +322,17 @@ describe("MediSync AI Direct Entry, Formatting & 5-Section UX", () => {
       expect(screen.getByText("2 critical medicines detected across monitored facilities.")).toBeInTheDocument();
     });
 
+    const [, request] = vi.mocked(fetch).mock.calls[0];
+    expect(JSON.parse(request!.body as string).history[0].text).toBe(longAnswer.slice(0, 2000));
+
     // Exit via Escape key
     fireEvent.keyDown(window, { key: "Escape" });
     expect(copilot).not.toHaveAttribute("role", "dialog");
     expect(document.body.style.overflow).toBe("");
+    expect(enterBtn).toHaveFocus();
 
     // Re-enter and exit via Exit full screen button
-    fireEvent.click(screen.getByRole("button", { name: /Enter full screen/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Full screen$/i }));
     expect(copilot).toHaveAttribute("role", "dialog");
     fireEvent.click(screen.getByRole("button", { name: /Exit full screen/i }));
     expect(copilot).not.toHaveAttribute("role", "dialog");
@@ -1444,7 +1455,7 @@ describe("MediSync AI Direct Entry, Formatting & 5-Section UX", () => {
     });
 
     // Stage 1: Click Approve -> transitions to In Transit + +67 sachets incoming + Confirm Delivery button
-    fireEvent.click(screen.getByRole("button", { name: /Approve/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Approve$/i }));
     await waitFor(() => {
       expect(screen.getByText("In Transit")).toBeInTheDocument();
       expect(screen.getByText(/\+67 sachets incoming/i)).toBeInTheDocument();

@@ -60,6 +60,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setLoading(false);
           return;
         } catch (err) {
+          if (getStoredToken() !== token) return;
           if (err instanceof ApiError && err.status !== 401 && err.status !== 403) {
             setLoading(false);
             return;
