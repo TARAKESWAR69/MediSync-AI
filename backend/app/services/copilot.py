@@ -210,6 +210,82 @@ def _query_gemini_with_fallbacks(
     return next(candidate_texts(payload, keys, model), None)
 
 
+def _build_deterministic_answer(
+    *,
+    question: str,
+    horizon: int,
+    risks: replies.Rows,
+    facilities: replies.Rows,
+    medicines: replies.Rows,
+    active_alerts: replies.Rows,
+    facility: dict[str, Any] | None,
+    medicine: dict[str, Any] | None,
+    category: str | None,
+    region: str | None,
+) -> tuple[str, replies.Answer]:
+    """Route to the first matching intent in priority order."""
+    def mentions(*terms: str) -> bool:
+        return any(term in question for term in terms)
+
+    greetings = (
+        "hi", "hello", "hey", "help", "who are you", "what can you do",
+        "good morning", "good afternoon", "good evening",
+    )
+    has_greeting = any(contains_token(question, greeting) for greeting in greetings)
+
+    if mentions("why", "explain", "reason", "cause") and (facility or medicine):
+        return "risk_explanation", replies.risk_explanation(risks, facility, medicine, horizon)
+
+    if mentions("expir", "wastage", "waste", "rescue", "shelf", "spoil"):
+        return "expiry_rescue", replies.expiry_rescue()
+
+    if mentions("surplus", "donor", "donate", "transferable", "excess", "who can supply", "extra stock"):
+        return "transferable_surplus", replies.transferable_surplus(risks, facility, medicine, category, region, horizon)
+
+    if mentions("procure", "reorder", "order", "purchase", "supplier", "buy"):
+        return "procurement", replies.procurement(facility, medicine)
+
+    if mentions("save", "saving", "impact", "cost", "avoided", "inr", "rupee", "₹") or (
+        "redistrib" in question and not mentions("pending", "proposal", "queue", "list", "status")
+    ):
+        return "impact_and_redistribution", replies.impact_and_redistribution()
+
+    if mentions("transfer", "proposal", "pending", "shipment", "dispatch", "redistrib"):
+        return "transfers_queue", replies.transfers_queue(facility, medicine)
+
+    if mentions("alert", "notification", "alarm", "flagged"):
+        return "alerts", replies.alerts(active_alerts)
+
+    if mentions(
+        "safety stock", "reorder point", "rop", "fefo", "forecast",
+        "auto approval", "auto-approval", "formula", "how does",
+    ):
+        return "methodology", replies.methodology()
+
+    if mentions(
+        "shortage", "stockout", "run out", "running out", "running low", "critical",
+        "urgent", "crisis", "high risk", "low stock", "deficit",
+    ):
+        return "stockout_risks", replies.stockout_risks(risks, facility, medicine, category, region, horizon, question)
+
+    if medicine or category or (
+        not (facility or region)
+        and mentions("stock", "inventory", "how much", "available", "balance", "medicine", "medicines", "drug", "catalog")
+    ):
+        return "medicine_stock", replies.medicine_stock(risks, medicines, facility, medicine, category, region)
+
+    if facility or region or mentions("facility", "facilities", "hospital", "hospitals", "clinic", "chc", "phc", "depot", "region"):
+        return "facility_status", replies.facility_status(risks, facilities, facility, region, horizon)
+
+    if mentions("overview", "health", "summary", "status", "dashboard", "report", "network"):
+        return "network_overview", replies.network_overview(risks, facilities, medicines, horizon)
+
+    if has_greeting:
+        return "greeting_or_help", replies.greeting_or_help(risks, facilities, medicines, horizon)
+
+    return "general_clarification", replies.general_clarification(risks, facilities)
+
+
 def answer_copilot_query(
     question: str,
     default_horizon: int = 7,
@@ -217,9 +293,9 @@ def answer_copilot_query(
     language: str = "en",
 ) -> dict[str, Any]:
     """Answer user supply-chain questions strictly grounded in live backend intelligence."""
-    q = question.strip()
-    ql = resolve_question(q, history).lower()
-    horizon = extract_horizon(q, default_horizon)
+    question = question.strip()
+    topic = resolve_question(question, history).lower()
+    horizon = extract_horizon(question, default_horizon)
 
     risks = evaluate_network_risk(horizon_days=horizon)
     db = get_db()
@@ -228,69 +304,23 @@ def answer_copilot_query(
         medicines = [dict(r) for r in conn.execute("SELECT id, generic_name, category, unit FROM medicines").fetchall()]
         active_alerts = [dict(r) for r in conn.execute("SELECT id, severity, category, title, message, status FROM alerts WHERE status != 'resolved' ORDER BY created_at DESC LIMIT 8").fetchall()]
 
-    matched_fac = match_facility(ql, facilities)
-    matched_med = match_medicine(ql, medicines)
-    matched_cat = match_category(ql, medicines)
-    matched_region = match_region(ql)
+    matched_fac = match_facility(topic, facilities)
+    matched_med = match_medicine(topic, medicines)
+    matched_cat = match_category(topic, medicines)
+    matched_region = match_region(topic)
 
-    has_greeting = any(contains_token(ql, g) for g in ("hi", "hello", "hey", "help", "who are you", "what can you do", "good morning", "good afternoon", "good evening"))
-    if any(w in ql for w in ("why", "explain", "reason", "cause")) and (matched_fac or matched_med):
-        intent = "risk_explanation"
-        answer, citations = replies.risk_explanation(risks, matched_fac, matched_med, horizon)
-
-    elif any(w in ql for w in ("expir", "wastage", "waste", "rescue", "shelf", "spoil")):
-        intent = "expiry_rescue"
-        answer, citations = replies.expiry_rescue()
-
-    elif any(w in ql for w in ("surplus", "donor", "donate", "transferable", "excess", "who can supply", "extra stock")):
-        intent = "transferable_surplus"
-        answer, citations = replies.transferable_surplus(risks, matched_fac, matched_med, matched_cat, matched_region, horizon)
-
-    elif any(w in ql for w in ("procure", "reorder", "order", "purchase", "supplier", "buy")):
-        intent = "procurement"
-        answer, citations = replies.procurement(matched_fac, matched_med)
-
-    elif any(w in ql for w in ("save", "saving", "impact", "cost", "avoided", "inr", "rupee", "₹")) or (
-        "redistrib" in ql and not any(w in ql for w in ("pending", "proposal", "queue", "list", "status"))
-    ):
-        intent = "impact_and_redistribution"
-        answer, citations = replies.impact_and_redistribution()
-
-    elif any(w in ql for w in ("transfer", "proposal", "pending", "shipment", "dispatch", "redistrib")):
-        intent = "transfers_queue"
-        answer, citations = replies.transfers_queue(matched_fac, matched_med)
-
-    elif any(w in ql for w in ("alert", "notification", "alarm", "flagged")):
-        intent = "alerts"
-        answer, citations = replies.alerts(active_alerts)
-
-    elif any(w in ql for w in ("safety stock", "reorder point", "rop", "fefo", "forecast", "auto approval", "auto-approval", "formula", "how does")):
-        intent = "methodology"
-        answer, citations = replies.methodology()
-
-    elif any(w in ql for w in ("shortage", "stockout", "run out", "running out", "running low", "critical", "urgent", "crisis", "high risk", "low stock", "deficit")):
-        intent = "stockout_risks"
-        answer, citations = replies.stockout_risks(risks, matched_fac, matched_med, matched_cat, matched_region, horizon, ql)
-
-    elif matched_med or matched_cat or (not (matched_fac or matched_region) and any(w in ql for w in ("stock", "inventory", "how much", "available", "balance", "medicine", "medicines", "drug", "catalog"))):
-        intent = "medicine_stock"
-        answer, citations = replies.medicine_stock(risks, medicines, matched_fac, matched_med, matched_cat, matched_region)
-
-    elif matched_fac or matched_region or any(w in ql for w in ("facility", "facilities", "hospital", "hospitals", "clinic", "chc", "phc", "depot", "region")):
-        intent = "facility_status"
-        answer, citations = replies.facility_status(risks, facilities, matched_fac, matched_region, horizon)
-
-    elif any(w in ql for w in ("overview", "health", "summary", "status", "dashboard", "report", "network")):
-        intent = "network_overview"
-        answer, citations = replies.network_overview(risks, facilities, medicines, horizon)
-
-    elif has_greeting:
-        intent = "greeting_or_help"
-        answer, citations = replies.greeting_or_help(risks, facilities, medicines, horizon)
-
-    else:
-        intent = "general_clarification"
-        answer, citations = replies.general_clarification(risks, facilities)
+    intent, (answer, citations) = _build_deterministic_answer(
+        question=topic,
+        horizon=horizon,
+        risks=risks,
+        facilities=facilities,
+        medicines=medicines,
+        active_alerts=active_alerts,
+        facility=matched_fac,
+        medicine=matched_med,
+        category=matched_cat,
+        region=matched_region,
+    )
 
     keys, model = resolve_key_chain()
     llm_text = None
@@ -309,14 +339,14 @@ def answer_copilot_query(
         llm_text = _query_gemini_with_fallbacks(
             keys=keys,
             model=model,
-            question=q,
+            question=question,
             grounding_snapshot=snapshot,
             history=history,
             language=language,
         )
 
     return {
-        "question": q,
+        "question": question,
         "intent": intent,
         "horizon_days": horizon,
         "answer": llm_text or answer,

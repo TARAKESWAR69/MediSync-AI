@@ -13,6 +13,23 @@ Rows = list[dict[str, Any]]
 Answer = tuple[str, Rows]
 
 
+def _matches_inventory_scope(
+    row: dict[str, Any],
+    *,
+    facility: dict[str, Any] | None,
+    medicine: dict[str, Any] | None,
+    category: str | None,
+    region: str | None,
+) -> bool:
+    """Apply the shared facility, medicine, category, and region filters."""
+    return (
+        (not facility or row["facility_id"] == facility["id"])
+        and (not medicine or row["medicine_id"] == medicine["id"])
+        and (not category or row["category"].lower() == category.lower())
+        and (not region or row.get("region", "").lower() == region.lower())
+    )
+
+
 def greeting_or_help(risks: Rows, facilities: Rows, medicines: Rows, horizon: int) -> Answer:
     citations: Rows = []
     proposals = list_proposals(limit=20)
@@ -117,10 +134,10 @@ def transferable_surplus(
         }
         for r in risks
         if (r["current_stock"] - r["predicted_consumption"] - r["safety_stock"]) >= 20
-        and (not matched_fac or r["facility_id"] == matched_fac["id"])
-        and (not matched_med or r["medicine_id"] == matched_med["id"])
-        and (not matched_cat or r["category"].lower() == matched_cat.lower())
-        and (not matched_region or r.get("region", "").lower() == matched_region.lower())
+        and _matches_inventory_scope(
+            r, facility=matched_fac, medicine=matched_med,
+            category=matched_cat, region=matched_region,
+        )
     ]
     surplus_list.sort(key=lambda x: -x["surplus"])
     top = surplus_list[:6]
@@ -252,10 +269,10 @@ def stockout_risks(
     filtered = [
         r for r in risks
         if r["severity"] in levels
-        and (not matched_cat or r["category"].lower() == matched_cat.lower())
-        and (not matched_med or r["medicine_id"] == matched_med["id"])
-        and (not matched_fac or r["facility_id"] == matched_fac["id"])
-        and (not matched_region or r.get("region", "").lower() == matched_region.lower())
+        and _matches_inventory_scope(
+            r, facility=matched_fac, medicine=matched_med,
+            category=matched_cat, region=matched_region,
+        )
     ]
     if horizon <= 3:
         filtered = [r for r in filtered if r["days_remaining"] <= horizon + 0.5 or r["severity"] == "critical"]
@@ -287,10 +304,10 @@ def medicine_stock(
     citations: Rows = []
     med_risks = [
         r for r in risks
-        if (not matched_fac or r["facility_id"] == matched_fac["id"])
-        and (not matched_med or r["medicine_id"] == matched_med["id"])
-        and (not matched_cat or r["category"].lower() == matched_cat.lower())
-        and (not matched_region or r.get("region", "").lower() == matched_region.lower())
+        if _matches_inventory_scope(
+            r, facility=matched_fac, medicine=matched_med,
+            category=matched_cat, region=matched_region,
+        )
     ]
     if matched_med or matched_cat:
         med_risks.sort(key=lambda x: x["days_remaining"])
