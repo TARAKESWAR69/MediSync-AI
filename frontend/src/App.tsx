@@ -118,12 +118,18 @@ function WorkspaceShell() {
 
   if (loading) {
     return (
-      <div className="relative flex min-h-screen items-center justify-center bg-[#F4F7F5] dark:bg-[#0B1210]">
-        <AmbientBotanicalBackground />
-        <div className="relative z-10">
-          <LoadingState label={t.common.loading} />
+      <main className="ms-boot-backdrop" role="status" aria-live="polite">
+        <div className="ms-boot-card">
+          <div className="ms-boot-stage" aria-hidden="true">
+            <span className="ms-boot-ring ms-boot-ring-1" />
+            <span className="ms-boot-ring ms-boot-ring-2" />
+            <span className="ms-boot-ring ms-boot-ring-3" />
+            <span className="ms-boot-shadow" />
+            <span className="ms-boot-pill" />
+          </div>
+          <p className="ms-boot-label">{t.common.loading}</p>
         </div>
-      </div>
+      </main>
     );
   }
 
