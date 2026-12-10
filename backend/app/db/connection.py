@@ -15,6 +15,30 @@ from app.config import get_settings
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 
 
+class _BatchedTursoConnection:
+    """Keep large DB-API executemany calls to a small number of HTTP requests."""
+
+    def __init__(self, connection, batch_size: int = 250) -> None:
+        self._connection = connection
+        self._batch_size = batch_size
+
+    def __getattr__(self, name):
+        return getattr(self._connection, name)
+
+    def executemany(self, sql, parameters):
+        from itertools import islice
+
+        total = 0
+        rows = iter(parameters)
+        while batch := list(islice(rows, self._batch_size)):
+            results = self._connection.batch((sql, row) for row in batch)
+            total += sum(max(result.rowcount, 0) for result in results)
+
+        cursor = self._connection.cursor()
+        cursor._rowcount = total
+        return cursor
+
+
 class DatabaseManager:
     """Manages local SQLite or shared Turso transactions and schema initialization."""
 
@@ -48,7 +72,7 @@ class DatabaseManager:
                 isolation_level=None,
             )
             conn.row_factory = turso_serverless.Row
-            return conn
+            return _BatchedTursoConnection(conn)
 
         self.ensure_directory()
         conn = sqlite3.connect(
