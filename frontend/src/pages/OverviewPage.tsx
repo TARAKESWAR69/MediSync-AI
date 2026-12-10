@@ -3,6 +3,7 @@ import { ArrowRight, Bot, CheckCircle2, Send, Truck, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useI18n } from "../i18n";
 import { apiGet, apiPost, getCachedApiData, isApiCacheFresh } from "../lib/api";
+import { ACTIVE_TRANSFER_STATUSES } from "../lib/transferStatuses";
 import { getStockStatus } from "../lib/inventoryRules";
 import {
   cleanFacilityName,
@@ -103,8 +104,6 @@ function updateRiskForDeliveredStock(
 }
 
 type TransferMutationAction = "approve" | "reject" | "complete";
-
-const ACTIVE_TRANSFER_STATUSES = new Set(["pending", "approved", "auto_approved", "in_transit"]);
 
 function applyTransferToOverview(
   current: OverviewResponse,

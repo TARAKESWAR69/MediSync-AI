@@ -18,6 +18,107 @@ from app.services.risk_engine import evaluate_network_risk
 _PROC_CACHE: dict[tuple[str, int, str | None, str | None], dict[str, Any]] = {}
 
 
+def _recommend_order(
+    risk: dict[str, Any],
+    medicine_suppliers: dict[str, str],
+    suppliers: dict[str, dict[str, Any]],
+    facility_locations: dict[str, dict[str, str]],
+    today: date,
+) -> dict[str, Any] | None:
+    """Calculate a recommendation for one facility and medicine."""
+    if risk["avg_daily_demand"] <= 0:
+        return None
+    net_position = risk["current_stock"] + risk["open_po_total"]
+    reorder_point = risk["reorder_point"]
+    if net_position >= reorder_point and risk["severity"] == "low":
+        return None
+
+    supplier_id = medicine_suppliers.get(risk["medicine_id"], "SUP-01")
+    supplier = suppliers.get(supplier_id, {
+        "id": supplier_id,
+        "name": "Primary Medical Supplier",
+        "avg_lead_time_days": risk["supplier_lead_time_days"],
+        "reliability_score": 0.9,
+        "min_order_qty": 100,
+    })
+    lead_days = int(supplier["avg_lead_time_days"])
+    target_days = lead_days + 14  # Cover lead time + 14-day cycle
+    target_stock = math.ceil(risk["avg_daily_demand"] * target_days + risk["safety_stock"])
+    raw_needed = max(0, target_stock - net_position)
+    if raw_needed <= 0:
+        return None
+
+    moq = int(supplier["min_order_qty"])
+    suggested_qty = int(max(moq, math.ceil(raw_needed / 10.0) * 10))
+    post_order_coverage = round((net_position + suggested_qty) / risk["avg_daily_demand"], 1)
+
+    if risk["days_remaining"] <= lead_days:
+        priority = "emergency"
+        reorder_date = today.isoformat()
+    elif net_position <= risk["safety_stock"]:
+        priority = "urgent"
+        reorder_date = today.isoformat()
+    else:
+        priority = "planned"
+        days_until_rop = max(0, int(risk["days_remaining"] - lead_days - 2))
+        reorder_date = (today + timedelta(days=days_until_rop)).isoformat()
+
+    est_cost = round(suggested_qty * risk["unit_cost_inr"], 2)
+    reason = (
+        f"Stock ({net_position} {risk['unit']} incl. POs) is below reorder level ({reorder_point} {risk['unit']}); {lead_days}-day delivery."
+    )
+
+    facility_location = facility_locations.get(risk["facility_id"], {"city": "", "state": ""})
+    return {
+        "facility_id": risk["facility_id"],
+        "facility_name": risk["facility_name"],
+        "facility_type": risk["facility_type"],
+        "facility_city": facility_location["city"],
+        "facility_state": facility_location["state"],
+        "medicine_id": risk["medicine_id"],
+        "medicine_name": risk["medicine_name"],
+        "medicine_code": risk["medicine_code"],
+        "unit": risk["unit"],
+        "unit_cost_inr": round(float(risk["unit_cost_inr"]), 2),
+        "supplier_id": supplier["id"],
+        "supplier_name": supplier["name"],
+        "supplier_lead_time_days": lead_days,
+        "supplier_reliability": supplier["reliability_score"],
+        "min_order_qty": moq,
+        "current_stock": risk["current_stock"],
+        "open_po_total": risk["open_po_total"],
+        "net_position": net_position,
+        "avg_daily_demand": risk["avg_daily_demand"],
+        "forecast_10d_consumption": risk["predicted_consumption"],
+        "safety_stock": risk["safety_stock"],
+        "reorder_point": reorder_point,
+        "recommended_reorder_date": reorder_date,
+        "suggested_quantity": suggested_qty,
+        "expected_coverage_days": post_order_coverage,
+        "estimated_cost_inr": est_cost,
+        "priority": priority,
+        "reason": reason,
+    }
+
+
+def _describe_order(order: Any, pair_risk: dict[str, Any] | None) -> dict[str, Any]:
+    """Add receipt totals and current stock context to an existing order."""
+    po_dict = dict(order)
+    unit_cost = round(float(order["unit_cost_inr"]), 2)
+    qty_ord = int(order["quantity_ordered"])
+    po_dict["po_number"] = order["id"]
+    po_dict["unit_cost_inr"] = unit_cost
+    po_dict["total_cost_inr"] = round(qty_ord * unit_cost, 2)
+    po_dict["current_stock"] = int(pair_risk["current_stock"]) if pair_risk else 0
+    po_dict["reorder_point"] = int(pair_risk["reorder_point"]) if pair_risk else 0
+    po_dict["safety_stock"] = int(pair_risk["safety_stock"]) if pair_risk else 0
+    po_dict["reason"] = order["notes"] or (
+        f"Replenishment order ({qty_ord} {order['unit']}) placed with {order['supplier_name']}; "
+        f"{int(order['lead_time_days'])}-day delivery."
+    )
+    return po_dict
+
+
 def get_procurement_recommendations(
     facility_id: str | None = None,
     medicine_id: str | None = None,
@@ -33,11 +134,11 @@ def get_procurement_recommendations(
 
     with db.read_only() as conn:
         sup_rows = conn.execute("SELECT * FROM suppliers").fetchall()
-        med_sup = {
+        medicine_suppliers = {
             r["id"]: r["primary_supplier_id"]
             for r in conn.execute("SELECT id, primary_supplier_id FROM medicines").fetchall()
         }
-        fac_rows = {
+        facility_locations = {
             r["id"]: {"city": r["city"], "state": r["state"]}
             for r in conn.execute("SELECT id, city, state FROM facilities").fetchall()
         }
@@ -61,95 +162,18 @@ def get_procurement_recommendations(
     suppliers = {r["id"]: dict(r) for r in sup_rows}
     recommendations: list[dict[str, Any]] = []
 
-    for r in risks:
-        if r["avg_daily_demand"] <= 0:
-            continue
-        net_position = r["current_stock"] + r["open_po_total"]
-        rop = r["reorder_point"]
-        if net_position >= rop and r["severity"] == "low":
-            continue
-
-        sup_id = med_sup.get(r["medicine_id"], "SUP-01")
-        sup = suppliers.get(sup_id, {"id": sup_id, "name": "Primary Medical Supplier", "avg_lead_time_days": r["supplier_lead_time_days"], "reliability_score": 0.9, "min_order_qty": 100})
-        lead = int(sup["avg_lead_time_days"])
-        target_days = lead + 14  # Cover lead time + 14-day cycle
-        target_stock = math.ceil(r["avg_daily_demand"] * target_days + r["safety_stock"])
-        raw_needed = max(0, target_stock - net_position)
-        if raw_needed <= 0:
-            continue
-
-        moq = int(sup["min_order_qty"])
-        suggested_qty = int(max(moq, math.ceil(raw_needed / 10.0) * 10))
-        post_order_coverage = round((net_position + suggested_qty) / r["avg_daily_demand"], 1)
-
-        if r["days_remaining"] <= lead:
-            priority = "emergency"
-            reorder_date = today.isoformat()
-        elif net_position <= r["safety_stock"]:
-            priority = "urgent"
-            reorder_date = today.isoformat()
-        else:
-            priority = "planned"
-            days_until_rop = max(0, int(r["days_remaining"] - lead - 2))
-            reorder_date = (today + timedelta(days=days_until_rop)).isoformat()
-
-        est_cost = round(suggested_qty * r["unit_cost_inr"], 2)
-        reason = (
-            f"Stock ({net_position} {r['unit']} incl. POs) is below reorder level ({rop} {r['unit']}); {lead}-day delivery."
-        )
-
-        fac_loc = fac_rows.get(r["facility_id"], {"city": "", "state": ""})
-        recommendations.append({
-            "facility_id": r["facility_id"],
-            "facility_name": r["facility_name"],
-            "facility_type": r["facility_type"],
-            "facility_city": fac_loc["city"],
-            "facility_state": fac_loc["state"],
-            "medicine_id": r["medicine_id"],
-            "medicine_name": r["medicine_name"],
-            "medicine_code": r["medicine_code"],
-            "unit": r["unit"],
-            "unit_cost_inr": round(float(r["unit_cost_inr"]), 2),
-            "supplier_id": sup["id"],
-            "supplier_name": sup["name"],
-            "supplier_lead_time_days": lead,
-            "supplier_reliability": sup["reliability_score"],
-            "min_order_qty": moq,
-            "current_stock": r["current_stock"],
-            "open_po_total": r["open_po_total"],
-            "net_position": net_position,
-            "avg_daily_demand": r["avg_daily_demand"],
-            "forecast_10d_consumption": r["predicted_consumption"],
-            "safety_stock": r["safety_stock"],
-            "reorder_point": rop,
-            "recommended_reorder_date": reorder_date,
-            "suggested_quantity": suggested_qty,
-            "expected_coverage_days": post_order_coverage,
-            "estimated_cost_inr": est_cost,
-            "priority": priority,
-            "reason": reason,
-        })
+    for risk in risks:
+        recommendation = _recommend_order(risk, medicine_suppliers, suppliers, facility_locations, today)
+        if recommendation is not None:
+            recommendations.append(recommendation)
 
     priority_rank = {"emergency": 0, "urgent": 1, "planned": 2}
     recommendations.sort(key=lambda x: (priority_rank[x["priority"]], -x["estimated_cost_inr"]))
 
-    open_orders: list[dict[str, Any]] = []
-    for p in po_rows:
-        po_dict = dict(p)
-        pair_risk = stock_by_pair.get((p["facility_id"], p["medicine_id"]))
-        unit_cost = round(float(p["unit_cost_inr"]), 2)
-        qty_ord = int(p["quantity_ordered"])
-        po_dict["po_number"] = p["id"]
-        po_dict["unit_cost_inr"] = unit_cost
-        po_dict["total_cost_inr"] = round(qty_ord * unit_cost, 2)
-        po_dict["current_stock"] = int(pair_risk["current_stock"]) if pair_risk else 0
-        po_dict["reorder_point"] = int(pair_risk["reorder_point"]) if pair_risk else 0
-        po_dict["safety_stock"] = int(pair_risk["safety_stock"]) if pair_risk else 0
-        po_dict["reason"] = p["notes"] or (
-            f"Replenishment order ({qty_ord} {p['unit']}) placed with {p['supplier_name']}; "
-            f"{int(p['lead_time_days'])}-day delivery."
-        )
-        open_orders.append(po_dict)
+    open_orders = [
+        _describe_order(order, stock_by_pair.get((order["facility_id"], order["medicine_id"])))
+        for order in po_rows
+    ]
 
     result = {
         "recommendations": recommendations[:60],

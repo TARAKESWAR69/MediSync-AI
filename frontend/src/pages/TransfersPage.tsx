@@ -3,6 +3,7 @@ import { ArrowRight, CheckCircle2, ChevronDown, ChevronUp, Play, Truck, XCircle 
 import { useAuth } from "../context/AuthContext";
 import { useI18n } from "../i18n";
 import { apiGet, apiPost, getCachedApiData, isApiCacheFresh } from "../lib/api";
+import { ACTIVE_TRANSFER_STATUSES, DELIVERABLE_TRANSFER_STATUSES } from "../lib/transferStatuses";
 import { evaluateTransferSafety, getStockStatus } from "../lib/inventoryRules";
 import {
   cleanFacilityName,
@@ -40,7 +41,31 @@ interface TransferRecord {
   executed_at: string;
 }
 
-const ACTIVE_TRANSFER_STATUSES = new Set(["pending", "approved", "auto_approved", "in_transit"]);
+const TRANSFER_ACTIONS = {
+  approve: {
+    allowedStatuses: new Set(["pending"]),
+    nextStatus: "in_transit",
+    feedback: "Approving transfer…",
+    reason: "Verified donor reserve and dispatched transfer into transit.",
+    success: "Transfer approved and dispatched (In Transit). Sender stock reserved; awaiting delivery confirmation.",
+  },
+  reject: {
+    allowedStatuses: new Set(["pending"]),
+    nextStatus: "rejected",
+    feedback: "Rejecting transfer…",
+    reason: "Declined pending alternative replenishment.",
+    success: "Transfer proposal declined.",
+  },
+  complete: {
+    allowedStatuses: DELIVERABLE_TRANSFER_STATUSES,
+    nextStatus: "completed",
+    feedback: "Confirming delivery…",
+    reason: "Delivery confirmed at receiving facility.",
+    success: "Delivery confirmed. Facility stock, inventory history, and shortage alerts updated.",
+  },
+} as const;
+
+type TransferAction = keyof typeof TRANSFER_ACTIONS;
 
 export function TransfersPage({
   horizonDays,
@@ -134,37 +159,23 @@ export function TransfersPage({
     }
   };
 
-  const handleAction = async (id: string, action: "approve" | "reject" | "complete") => {
+  const handleAction = async (id: string, action: TransferAction) => {
+    const transition = TRANSFER_ACTIONS[action];
     const currentProposal = data?.items.find((item) => item.id === id);
-    if (
-      !currentProposal ||
-      (action === "approve" && currentProposal.status !== "pending") ||
-      (action === "reject" && currentProposal.status !== "pending") ||
-      (action === "complete" && !["approved", "auto_approved", "in_transit"].includes(currentProposal.status))
-    ) return;
+    if (!currentProposal || !transition.allowedStatuses.has(currentProposal.status)) return;
+
     setBusy(true);
     const previousData = data;
     setData((current) => current ? {
       ...current,
       items: current.items.map((item) => item.id === id
-        ? { ...item, status: action === "approve" ? "in_transit" : action === "complete" ? "completed" : "rejected" }
+        ? { ...item, status: transition.nextStatus }
         : item),
     } : current);
-    setFeedback(action === "approve" ? "Approving transfer…" : action === "complete" ? "Confirming delivery…" : "Rejecting transfer…");
-    const reasonMap = {
-      approve: "Verified donor reserve and dispatched transfer into transit.",
-      reject: "Declined pending alternative replenishment.",
-      complete: "Delivery confirmed at receiving facility.",
-    };
+    setFeedback(transition.feedback);
     try {
-      await apiPost(`/api/redistribution/proposals/${id}/${action}`, { reason: reasonMap[action] });
-      setFeedback(
-        action === "complete"
-          ? "Delivery confirmed. Facility stock, inventory history, and shortage alerts updated."
-          : action === "approve"
-            ? "Transfer approved and dispatched (In Transit). Sender stock reserved; awaiting delivery confirmation."
-            : "Transfer proposal declined."
-      );
+      await apiPost(`/api/redistribution/proposals/${id}/${action}`, { reason: transition.reason });
+      setFeedback(transition.success);
       window.dispatchEvent(new CustomEvent("medisync-transfer-mutated", { detail: { proposalId: id, action } }));
       onMutated();
     } catch (err) {
@@ -390,7 +401,7 @@ export function TransfersPage({
                       <Button size="sm" variant="ghost" onClick={() => setExpandedId(isExpanded ? null : p.id)}>
                         {t.common.details} {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                       </Button>
-                      {p.status === "pending" && canReview && (
+                      {TRANSFER_ACTIONS.approve.allowedStatuses.has(p.status) && canReview && (
                         <>
                           <Button
                             size="sm"
@@ -407,7 +418,7 @@ export function TransfersPage({
                           </Button>
                         </>
                       )}
-                      {(p.status === "in_transit" || p.status === "approved" || p.status === "auto_approved") && canExecute && (
+                      {TRANSFER_ACTIONS.complete.allowedStatuses.has(p.status) && canExecute && (
                         <Button
                           size="sm"
                           variant="primary"

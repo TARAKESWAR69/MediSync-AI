@@ -91,6 +91,64 @@ def list_facilities(
     return [dict(r) for r in rows]
 
 
+def _batch_filters(
+    facility_id: str | None, medicine_id: str | None
+) -> tuple[list[str], list[Any]]:
+    """Build common predicates for batch-backed inventory queries."""
+    clauses: list[str] = []
+    params: list[Any] = []
+
+    if facility_id:
+        clauses.append("b.facility_id = ?")
+        params.append(facility_id)
+    if medicine_id:
+        clauses.append("b.medicine_id = ?")
+        params.append(medicine_id)
+    return clauses, params
+
+
+def _describe_expiry(expiry_date: str | None, today: date) -> tuple[int | None, str]:
+    if not expiry_date:
+        return None, "Missing expiry date"
+    try:
+        days = (date.fromisoformat(expiry_date) - today).days
+    except ValueError:
+        return None, "Invalid expiry date"
+    if days < 0:
+        return days, "Expired"
+    if days <= 30:
+        return days, f"Expires in {days} days"
+    return days, "No near expiry"
+
+
+def _enrich_balance(
+    row: Any,
+    risk: dict[str, Any] | None,
+    in_transit_out: dict[tuple[str, str], int],
+    in_transit_in: dict[tuple[str, str], int],
+    today: date,
+) -> dict[str, Any]:
+    """Attach risk, transfer, and expiry fields to one inventory balance."""
+    item = dict(row)
+    pair_key = (item["facility_id"], item["medicine_id"])
+    item["in_transit_outbound"] = in_transit_out.get(pair_key, 0)
+    item["in_transit_inbound"] = in_transit_in.get(pair_key, 0)
+    item["avg_daily_demand"] = risk["avg_daily_demand"] if risk else 0.0
+    item["days_remaining"] = risk["days_remaining"] if risk else 999.0
+    item["stock_status"] = risk["supply_status"] if risk else "Healthy"
+    item["safety_stock"] = risk["safety_stock"] if risk else 0
+    item["shelf_stock"] = risk["shelf_stock"] if risk else int(item["usable_stock"] or 0)
+    item["usable_before_expiry_stock"] = risk["usable_before_expiry_stock"] if risk else int(item["usable_stock"] or 0)
+    item["expiring_excess_stock"] = risk["expiring_excess_stock"] if risk else 0
+    item["expired_quarantined_stock"] = risk["expired_quarantined_stock"] if risk else max(
+        0, int(item["gross_stock"] or 0) - int(item["usable_stock"] or 0)
+    )
+    days_to_expiry, expiry_concern = _describe_expiry(item["earliest_expiry"], today)
+    item["days_to_earliest_expiry"] = days_to_expiry
+    item["expiry_concern"] = expiry_concern
+    return item
+
+
 @router.get("/balances")
 def list_inventory_balances(
     facility_id: str | None = None,
@@ -103,15 +161,7 @@ def list_inventory_balances(
     """Return aggregated facility-medicine inventory balances with batch and expiry metadata."""
     db = get_db()
     today_iso = date.today().isoformat()
-    clauses: list[str] = []
-    params: list[Any] = []
-
-    if facility_id:
-        clauses.append("b.facility_id = ?")
-        params.append(facility_id)
-    if medicine_id:
-        clauses.append("b.medicine_id = ?")
-        params.append(medicine_id)
+    clauses, params = _batch_filters(facility_id, medicine_id)
     if search:
         clauses.append("(LOWER(m.generic_name) LIKE ? OR LOWER(f.name) LIKE ? OR LOWER(f.city) LIKE ?)")
         q = f"%{search.strip().lower()}%"
@@ -187,39 +237,12 @@ def list_inventory_balances(
     risk_map = {(r["facility_id"], r["medicine_id"]): r for r in risks}
     today = date.today()
 
-    enriched = []
-    for r in rows:
-        item = dict(r)
-        pair_key = (item["facility_id"], item["medicine_id"])
-        rk = risk_map.get(pair_key)
-        item["in_transit_outbound"] = in_transit_out.get(pair_key, 0)
-        item["in_transit_inbound"] = in_transit_in.get(pair_key, 0)
-        item["avg_daily_demand"] = rk["avg_daily_demand"] if rk else 0.0
-        item["days_remaining"] = rk["days_remaining"] if rk else 999.0
-        item["stock_status"] = rk["supply_status"] if rk else "Healthy"
-        item["safety_stock"] = rk["safety_stock"] if rk else 0
-        item["shelf_stock"] = rk["shelf_stock"] if rk else int(item["usable_stock"] or 0)
-        item["usable_before_expiry_stock"] = rk["usable_before_expiry_stock"] if rk else int(item["usable_stock"] or 0)
-        item["expiring_excess_stock"] = rk["expiring_excess_stock"] if rk else 0
-        item["expired_quarantined_stock"] = rk["expired_quarantined_stock"] if rk else max(
-            0, int(item["gross_stock"] or 0) - int(item["usable_stock"] or 0)
-        )
-        if item["earliest_expiry"]:
-            try:
-                d_exp = (date.fromisoformat(item["earliest_expiry"]) - today).days
-                item["days_to_earliest_expiry"] = d_exp
-                item["expiry_concern"] = (
-                    f"Expires in {d_exp} days" if d_exp <= 30 and d_exp >= 0 else ("Expired" if d_exp < 0 else "No near expiry")
-                )
-            except ValueError:
-                item["days_to_earliest_expiry"] = None
-                item["expiry_concern"] = "Invalid expiry date"
-        else:
-            item["days_to_earliest_expiry"] = None
-            item["expiry_concern"] = "Missing expiry date"
-        enriched.append(item)
-
-    return {"total": total, "items": enriched}
+    items = [
+        _enrich_balance(row, risk_map.get((row["facility_id"], row["medicine_id"])),
+                        in_transit_out, in_transit_in, today)
+        for row in rows
+    ]
+    return {"total": total, "items": items}
 
 
 @router.get("/batches")
@@ -234,15 +257,7 @@ def list_batches(
     """List individual batches sorted FEFO (earliest expiry first)."""
     db = get_db()
     today = date.today()
-    clauses: list[str] = []
-    params: list[Any] = []
-
-    if facility_id:
-        clauses.append("b.facility_id = ?")
-        params.append(facility_id)
-    if medicine_id:
-        clauses.append("b.medicine_id = ?")
-        params.append(medicine_id)
+    clauses, params = _batch_filters(facility_id, medicine_id)
     if expiring_within_days is not None:
         cutoff = date.fromordinal(today.toordinal() + expiring_within_days).isoformat()
         clauses.append("b.expiry_date IS NOT NULL AND b.expiry_date <= ? AND b.quantity_available > 0")
@@ -267,13 +282,7 @@ def list_batches(
     items = []
     for r in rows:
         item = dict(r)
-        days_left = None
-        if item["expiry_date"]:
-            try:
-                days_left = (date.fromisoformat(item["expiry_date"]) - today).days
-            except ValueError:
-                days_left = None
-        item["days_to_expiry"] = days_left
+        item["days_to_expiry"], _ = _describe_expiry(item["expiry_date"], today)
         items.append(item)
     return {"total": total, "items": items}
 
