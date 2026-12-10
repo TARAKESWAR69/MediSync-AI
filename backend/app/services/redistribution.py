@@ -926,10 +926,15 @@ def review_proposal(
             metadata={"donor_facility_id": prop_d["donor_facility_id"], "in_transit_qty": in_transit_val},
         )
 
-    # The action endpoint only needs to confirm the new state. Rebuilding the
-    # entire proposal list here also recalculates network forecasts after the
-    # transaction, adding substantial latency to every approval/rejection.
-    return {"id": proposal_id, "status": next_status}
+    # Return the updated proposal row directly. Rebuilding the entire proposal
+    # list here also recalculates network forecasts after the transaction.
+    prop_d["status"] = next_status
+    prop_d["in_transit_qty"] = in_transit_val
+    prop_d["reviewed_by"] = user.username
+    prop_d["reviewed_at"] = now_iso
+    if decision == "approved":
+        prop_d["donor_available_before"] = total_donor_before
+    return prop_d
 
 
 def complete_transfer(proposal_id: str, reason: str, user: AuthenticatedUser) -> dict[str, Any]:

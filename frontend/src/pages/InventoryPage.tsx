@@ -292,7 +292,6 @@ export function InventoryPage({
       setShowAdjustForm(false);
       setSelectedBalance(null);
       loadData();
-      window.dispatchEvent(new CustomEvent("medisync-data-mutated"));
     } catch (err) {
       setFeedback(err instanceof Error ? `Error: ${err.message}` : "Failed to update stock.");
     }
@@ -311,7 +310,6 @@ export function InventoryPage({
       setDq(updated);
       setSelectedDqIssue(null);
       setFeedback(`Record verified. Completeness score: ${updated.score}/100.`);
-      window.dispatchEvent(new CustomEvent("medisync-data-mutated"));
     } catch (err) {
       setFeedback(err instanceof Error ? `Error: ${err.message}` : "Could not verify record.");
       throw err;
@@ -1078,3 +1076,4 @@ export function InventoryPage({
     </div>
   );
 }
+

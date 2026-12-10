@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
@@ -32,6 +33,14 @@ from app.services.redistribution import generate_redistribution_proposals
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Ensure the schema, synthetic dataset, and initial proposals are ready on startup."""
+    # Vercel starts a separate Python worker for concurrent API requests. Running
+    # schema migrations and seed checks in every worker creates avoidable Turso
+    # round trips and can race with live writes. The production database is
+    # provisioned separately; keep request startup free of shared-DB mutations.
+    if os.environ.get("VERCEL") == "1":
+        yield
+        return
+
     seed_database(force_reset=False)
     settings = get_settings()
     if settings.medisync_env != "test":

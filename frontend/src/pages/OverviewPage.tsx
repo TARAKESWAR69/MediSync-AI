@@ -69,6 +69,89 @@ interface OverviewResponse {
   ai_brief?: DashboardAIBrief;
 }
 
+function updateRiskForDeliveredStock(
+  item: DashboardRiskSummaryItem,
+  move: DashboardRedistributionItem,
+  horizonDays: number
+): DashboardRiskSummaryItem {
+  if (item.facility_id !== move.to_facility_id || item.medicine_id !== move.medicine_id) return item;
+
+  const current_stock = item.current_stock + move.quantity;
+  const days_remaining = item.avg_daily_demand > 0 ? current_stock / item.avg_daily_demand : 999;
+  let severity: DashboardRiskSummaryItem["severity"];
+  if (item.avg_daily_demand === 0 && current_stock === 0) severity = "moderate";
+  else if (current_stock <= 0 || (item.avg_daily_demand > 0 && days_remaining <= 2)) severity = "critical";
+  else if (item.projected_remaining_stock < 0 && days_remaining <= horizonDays) {
+    severity = days_remaining <= 3 ? "critical" : "high";
+  } else if (
+    current_stock < item.safety_stock ||
+    (item.avg_daily_demand > 0 && days_remaining <= Math.max(3.5, item.supplier_lead_time_days * 0.75))
+  ) severity = "high";
+  else if (item.projected_remaining_stock < item.safety_stock || current_stock < item.reorder_point) severity = "moderate";
+  else severity = "low";
+
+  return {
+    ...item,
+    current_stock,
+    days_remaining: Math.round(days_remaining * 10) / 10,
+    deficit_to_safety: Math.max(0, item.safety_stock - current_stock),
+    severity,
+    supply_status: severity === "critical" ? "Critical" : severity === "high" ? "Low" : severity === "moderate" ? "Watch" : "Healthy",
+    recommended_action: severity === "critical" || severity === "high" ? "Arrange transfer" : severity === "moderate" ? "Order replenishment" : "Monitor",
+  };
+}
+
+type TransferMutationAction = "approve" | "reject" | "complete";
+
+function applyTransferToOverview(
+  current: OverviewResponse,
+  move: DashboardRedistributionItem,
+  action: TransferMutationAction,
+  horizonDays: number
+): OverviewResponse {
+  const plan = action === "complete" || action === "reject"
+    ? (current.redistribution_plan || []).filter((item) => item.id !== move.id)
+    : (current.redistribution_plan || []).map((item) => item.id === move.id ? { ...item, status: "in_transit" as const } : item);
+  const riskRows = [
+    ...(current.shortage_outlook?.immediate_shortages || []),
+    ...(current.shortage_outlook?.upcoming_shortages || []),
+    ...(current.low_inventory_summary?.items || []),
+  ];
+  const seenRiskKeys = new Set<string>();
+  const originalShortages = riskRows.filter((item) => {
+    const key = `${item.facility_id}-${item.medicine_id}`;
+    if (seenRiskKeys.has(key)) return false;
+    seenRiskKeys.add(key);
+    return true;
+  });
+  const oldRisk = originalShortages.find((item) => item.facility_id === move.to_facility_id && item.medicine_id === move.medicine_id);
+  const shortageRows = originalShortages
+    .map((item) => action === "complete" ? updateRiskForDeliveredStock(item, move, horizonDays) : item);
+  const immediate = shortageRows.filter((item) => item.severity === "critical" || item.days_remaining <= 2.5);
+  const upcoming = shortageRows.filter((item) => !immediate.includes(item) && (item.severity === "high" || item.severity === "moderate" || item.days_remaining <= horizonDays));
+  const lowItems = (current.low_inventory_summary?.items || [])
+    .map((item) => action === "complete" ? updateRiskForDeliveredStock(item, move, horizonDays) : item)
+    .filter((item) => item.severity !== "low" || item.current_stock < item.reorder_point);
+  const newRisk = shortageRows.find((item) => item.facility_id === move.to_facility_id && item.medicine_id === move.medicine_id);
+  const wasAlerting = Boolean(oldRisk && (oldRisk.severity === "critical" || oldRisk.severity === "high"));
+  const isAlerting = action === "complete" && Boolean(newRisk && (newRisk.severity === "critical" || newRisk.severity === "high"));
+  const alertDelta = action === "complete" ? Number(wasAlerting) - Number(isAlerting) : 0;
+
+  return {
+    ...current,
+    network_health: {
+      ...current.network_health,
+      pending_transfers: action === "approve" || action === "reject"
+        ? Math.max(0, current.network_health.pending_transfers - 1)
+        : current.network_health.pending_transfers,
+      shortage_alerts: Math.max(0, current.network_health.shortage_alerts - alertDelta),
+    },
+    redistribution_plan: plan,
+    shortage_outlook: current.shortage_outlook ? { ...current.shortage_outlook, immediate_shortages: immediate, upcoming_shortages: upcoming } : undefined,
+    low_inventory_summary: current.low_inventory_summary ? { ...current.low_inventory_summary, items: lowItems } : undefined,
+  };
+}
+
 export function OverviewPage({
   horizonDays,
   onNavigate,
@@ -142,6 +225,17 @@ export function OverviewPage({
     load();
   }, [horizonDays, refreshKey, lang]);
 
+  useEffect(() => {
+    const handleTransferMutation = (event: Event) => {
+      const detail = (event as CustomEvent<{ proposalId: string; action: TransferMutationAction }>).detail;
+      const move = data?.redistribution_plan?.find((item) => item.id === detail?.proposalId);
+      if (!move || !detail) return;
+      setData((current) => current ? applyTransferToOverview(current, move, detail.action, horizonDays) : current);
+    };
+    window.addEventListener("medisync-transfer-mutated", handleTransferMutation);
+    return () => window.removeEventListener("medisync-transfer-mutated", handleTransferMutation);
+  }, [data, horizonDays]);
+
   const askAI = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = aiQuestion.trim();
@@ -165,30 +259,34 @@ export function OverviewPage({
 
   const handleTransferAction = async (move: DashboardRedistributionItem) => {
     setBusyId(move.id);
-    setFeedback(null);
+    const previousData = data;
+    const action = !move.is_persisted ? "generate" : move.status === "pending" ? "approve" : "complete";
+    if (action === "approve" || action === "complete") {
+      setData((current) => current ? applyTransferToOverview(current, move, action, horizonDays) : current);
+    }
+    setFeedback(action === "approve" ? "Approving transfer…" : action === "complete" ? "Confirming delivery…" : "Adding transfer…");
     try {
-      if (!move.is_persisted) {
+      if (action === "generate") {
         await apiPost("/api/redistribution/generate", {
           horizon_days: horizonDays,
           medicine_id: move.medicine_id,
           facility_id: move.to_facility_id,
         });
         setFeedback(`Queued ${move.medicine_name} (${move.from_short_name} → ${move.to_short_name}).`);
-      } else if (move.status === "pending") {
+      } else if (action === "approve") {
         await apiPost(`/api/redistribution/proposals/${move.id}/approve`, {
           reason: "Approved from overview",
         });
         setFeedback(`Approved & dispatched ${move.quantity} ${move.unit} ${move.medicine_name} (In Transit).`);
-      } else if (move.status === "in_transit" || move.status === "approved" || move.status === "auto_approved") {
+      } else {
         await apiPost(`/api/redistribution/proposals/${move.id}/complete`, {
           reason: "Delivery confirmed from overview",
         });
         setFeedback(`Delivery confirmed for ${move.quantity} ${move.unit} ${move.medicine_name}.`);
       }
-      load();
       onMutated?.();
-      window.dispatchEvent(new CustomEvent("medisync-data-mutated"));
     } catch (err) {
+      if (previousData) setData(previousData);
       setFeedback(err instanceof Error ? `Error: ${err.message}` : "Action failed.");
     } finally {
       setBusyId(null);
@@ -248,7 +346,7 @@ export function OverviewPage({
   const immediateShortages = data.shortage_outlook?.immediate_shortages || [];
   const upcomingShortages = data.shortage_outlook?.upcoming_shortages || [];
   const seenShortageKeys = new Set<string>();
-  const rawShortageRows = [...immediateShortages, ...upcomingShortages].filter((item) => {
+  const rawShortageRows = [...immediateShortages, ...upcomingShortages, ...(data.low_inventory_summary?.items || [])].filter((item) => {
     const k = `${item.facility_id}-${item.medicine_id}`;
     if (seenShortageKeys.has(k)) return false;
     seenShortageKeys.add(k);
@@ -662,7 +760,7 @@ export function OverviewPage({
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={busyId === move.id}
+                          disabled={busyId !== null}
                           onClick={() => handleTransferAction(move)}
                         >
                           {t.overview.queueMatch}
@@ -672,7 +770,7 @@ export function OverviewPage({
                         <Button
                           size="sm"
                           variant="primary"
-                          disabled={busyId === move.id}
+                          disabled={busyId !== null}
                           onClick={() => handleTransferAction(move)}
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" /> {t.common.approve}
@@ -682,7 +780,7 @@ export function OverviewPage({
                         <Button
                           size="sm"
                           variant="primary"
-                          disabled={busyId === move.id}
+                          disabled={busyId !== null}
                           onClick={() => handleTransferAction(move)}
                         >
                           <Truck className="h-3.5 w-3.5" /> {t.common.completeTransfer}
@@ -756,3 +854,4 @@ export function OverviewPage({
     </div>
   );
 }
+

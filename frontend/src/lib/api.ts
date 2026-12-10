@@ -23,8 +23,15 @@ export function getStoredToken(): string | null {
 }
 
 export function setStoredToken(token: string | null): void {
-  memoryCache.clear();
-  inflightGets.clear();
+  const existingToken = localStorage.getItem(TOKEN_KEY);
+  if (existingToken !== token) {
+    memoryCache.clear();
+    inflightGets.clear();
+    for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(CACHE_PREFIX)) localStorage.removeItem(key);
+    }
+  }
   if (token) {
     localStorage.setItem(TOKEN_KEY, token);
   } else {
@@ -33,7 +40,21 @@ export function setStoredToken(token: string | null): void {
 }
 
 export function getCachedApiData<T>(path: string, maxAgeMs = Infinity): T | undefined {
-  const entry = memoryCache.get(path);
+  let entry = memoryCache.get(path);
+  if (!entry) {
+    try {
+      const raw = localStorage.getItem(`${CACHE_PREFIX}${path}`);
+      if (raw) {
+        const cached = JSON.parse(raw) as CachedEnvelope<T>;
+        const fetchedAt = Date.parse(cached.cachedAt);
+        if (!Number.isFinite(fetchedAt)) throw new Error("Invalid cache timestamp");
+        entry = { data: cached.data, fetchedAt };
+        memoryCache.set(path, entry);
+      }
+    } catch {
+      localStorage.removeItem(`${CACHE_PREFIX}${path}`);
+    }
+  }
   if (!entry) return undefined;
   if (maxAgeMs !== Infinity && Date.now() - entry.fetchedAt > maxAgeMs) {
     return undefined;
@@ -173,3 +194,4 @@ export async function apiPost<T>(path: string, body?: unknown, method: "POST" | 
   }
   return (await res.json()) as T;
 }
+

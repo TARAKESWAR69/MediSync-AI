@@ -1,19 +1,20 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { MotionConfig } from "framer-motion";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { I18nProvider, useI18n } from "./i18n";
-import { apiGet, apiPost, invalidateApiCache, prefetchApiGet } from "./lib/api";
+import { apiGet, apiPost, invalidateApiCache } from "./lib/api";
 import type { DemoStatus, DemoTourFocus, MoreSubSection, NavSection } from "./types/api";
 import { AppShell } from "./components/layout/AppShell";
 import { AmbientBotanicalBackground } from "./components/layout/AmbientBotanicalBackground";
 import { DemoBanner } from "./components/layout/DemoBanner";
 import { ErrorBanner, LoadingState } from "./components/ui/Primitives";
 import { OverviewPage } from "./pages/OverviewPage";
-import { InventoryPage } from "./pages/InventoryPage";
-import { ShortagesPage } from "./pages/ShortagesPage";
-import { TransfersPage } from "./pages/TransfersPage";
-import { MorePage } from "./pages/MorePage";
+
+const InventoryPage = lazy(() => import("./pages/InventoryPage").then((m) => ({ default: m.InventoryPage })));
+const ShortagesPage = lazy(() => import("./pages/ShortagesPage").then((m) => ({ default: m.ShortagesPage })));
+const TransfersPage = lazy(() => import("./pages/TransfersPage").then((m) => ({ default: m.TransfersPage })));
+const MorePage = lazy(() => import("./pages/MorePage").then((m) => ({ default: m.MorePage })));
 
 function WorkspaceShell() {
   const { user, loading, error, retrySession } = useAuth();
@@ -31,36 +32,6 @@ function WorkspaceShell() {
   const [demoBusy, setDemoBusy] = useState(false);
   const [shortageTarget, setShortageTarget] = useState<{ medicineId: string; facilityId?: string } | null>(null);
   const [inventoryTarget, setInventoryTarget] = useState<{ medicineName: string; facilityName?: string } | null>(null);
-
-  const userId = user?.id ?? null;
-  const userRole = user?.role ?? null;
-  const userFacilityId = user?.facility_id ?? null;
-
-  useEffect(() => {
-    if (!userId) return;
-    setVisitedSections(new Set<NavSection>(["overview", section]));
-    const timer = window.setTimeout(() => {
-      const invFacFilter =
-        userRole === "pharmacist" && userFacilityId
-          ? `&facility_id=${encodeURIComponent(userFacilityId)}`
-          : "";
-      const radarFacFilter =
-        userRole === "hospital_admin" && userFacilityId
-          ? `&facility_id=${encodeURIComponent(userFacilityId)}`
-          : "";
-      void Promise.all([
-        prefetchApiGet(`/api/inventory/balances?limit=80${invFacFilter}`),
-        prefetchApiGet(`/api/procurement/expiry-rescue?within_days=60`),
-        prefetchApiGet(`/api/inventory/movements?limit=25`),
-        prefetchApiGet(`/api/inventory/data-quality`),
-        prefetchApiGet(`/api/intelligence/crisis-radar?horizon_days=${horizonDays}&limit=100${radarFacFilter}`),
-        prefetchApiGet(`/api/redistribution/proposals`),
-        prefetchApiGet(`/api/redistribution/transfers`),
-        prefetchApiGet(`/api/admin/settings`),
-      ]);
-    }, 20);
-    return () => window.clearTimeout(timer);
-  }, [userId, userRole, userFacilityId, horizonDays, refreshKey]);
 
   const demoTourFocus: DemoTourFocus | null =
     demoPanelOpen && demoStatus && demoStatus.is_active && demoStatus.current_step >= 1
@@ -166,7 +137,6 @@ function WorkspaceShell() {
       setDemoStatus(res);
       routeForDemoStep(res.current_step);
       bumpRefresh();
-      window.dispatchEvent(new CustomEvent("medisync-data-mutated"));
     } catch {
       const st = await apiGet<DemoStatus>("/api/demo/status").catch(() => null);
       if (st) {
@@ -186,7 +156,6 @@ function WorkspaceShell() {
       setDemoStatus(res);
       routeForDemoStep(res.current_step);
       bumpRefresh();
-      window.dispatchEvent(new CustomEvent("medisync-data-mutated"));
     } finally {
       setDemoBusy(false);
     }
@@ -200,7 +169,6 @@ function WorkspaceShell() {
       setDemoStatus(res);
       routeForDemoStep(res.current_step);
       bumpRefresh();
-      window.dispatchEvent(new CustomEvent("medisync-data-mutated"));
     } finally {
       setDemoBusy(false);
     }
@@ -232,6 +200,7 @@ function WorkspaceShell() {
         />
       )}
 
+      <Suspense fallback={<LoadingState label={t.common.loading} />}>
       <div key={user.id}>
         <div className={section === "overview" ? "block" : "hidden"} aria-hidden={section !== "overview"}>
           <OverviewPage
@@ -313,6 +282,7 @@ function WorkspaceShell() {
           </div>
         )}
       </div>
+      </Suspense>
     </AppShell>
   );
 }
@@ -330,3 +300,4 @@ export default function App() {
     </MotionConfig>
   );
 }
+

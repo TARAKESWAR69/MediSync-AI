@@ -124,7 +124,6 @@ export function TransfersPage({
         horizon_days: horizonDays,
       });
       setFeedback(`Found ${res.generated_count} new transfer recommendation(s).`);
-      load();
       onMutated();
     } catch (err) {
       setFeedback(err instanceof Error ? `Error: ${err.message}` : "Could not generate transfers.");
@@ -135,7 +134,14 @@ export function TransfersPage({
 
   const handleAction = async (id: string, action: "approve" | "reject" | "complete") => {
     setBusy(true);
-    setFeedback(null);
+    const previousData = data;
+    setData((current) => current ? {
+      ...current,
+      items: current.items.map((item) => item.id === id
+        ? { ...item, status: action === "approve" ? "in_transit" : action === "complete" ? "completed" : "rejected" }
+        : item),
+    } : current);
+    setFeedback(action === "approve" ? "Approving transfer…" : action === "complete" ? "Confirming delivery…" : "Rejecting transfer…");
     const reasonMap = {
       approve: "Verified donor reserve and dispatched transfer into transit.",
       reject: "Declined pending alternative replenishment.",
@@ -150,10 +156,10 @@ export function TransfersPage({
             ? "Transfer approved and dispatched (In Transit). Sender stock reserved; awaiting delivery confirmation."
             : "Transfer proposal declined."
       );
-      load();
+      window.dispatchEvent(new CustomEvent("medisync-transfer-mutated", { detail: { proposalId: id, action } }));
       onMutated();
-      window.dispatchEvent(new CustomEvent("medisync-data-mutated"));
     } catch (err) {
+      if (previousData) setData(previousData);
       setFeedback(err instanceof Error ? `Error: ${err.message}` : "Action failed.");
     } finally {
       setBusy(false);
@@ -465,3 +471,4 @@ export function TransfersPage({
     </div>
   );
 }
+

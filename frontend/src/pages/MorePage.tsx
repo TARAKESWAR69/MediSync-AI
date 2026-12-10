@@ -333,7 +333,6 @@ export function MorePage({
         `Placed purchase order ${poNumber} for ${formatQty(rec.suggested_quantity, rec.unit)} at ${cleanFacilityName(rec.facility_name)}.`
       );
       await refreshProcurement();
-      window.dispatchEvent(new Event("medisync-data-mutated"));
       onMutated();
     } catch (err) {
       setFeedback(err instanceof Error ? `Error: ${err.message}` : "Order failed.");
@@ -376,7 +375,6 @@ export function MorePage({
         facilityName: po.facility_name,
       });
       await refreshProcurement();
-      window.dispatchEvent(new Event("medisync-data-mutated"));
       onMutated();
     } catch (err) {
       setFeedback(err instanceof Error ? `Error: ${err.message}` : "Shipment receipt failed.");
@@ -398,7 +396,6 @@ export function MorePage({
       if (targetAlert) {
         setAlertToast(buildAlertResolutionToast(targetAlert));
       }
-      window.dispatchEvent(new CustomEvent("medisync-data-mutated"));
       window.setTimeout(() => {
         setAlerts((prev) => prev.filter((a) => a.id !== id));
       }, 1500);
@@ -407,7 +404,6 @@ export function MorePage({
       setAlerts((prev) =>
         prev.map((a) => (a.id === id ? { ...a, status: "acknowledged" } : a))
       );
-      window.dispatchEvent(new CustomEvent("medisync-data-mutated"));
     }
   };
 
@@ -1066,3 +1062,4 @@ export function MorePage({
     </div>
   );
 }
+

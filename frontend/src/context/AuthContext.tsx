@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { apiGet, apiPost, getStoredToken, setStoredToken } from "../lib/api";
+import { ApiError, apiGet, apiPost, getStoredToken, setStoredToken } from "../lib/api";
 import type { UserProfile } from "../types/api";
 
 export const DEMO_ROLE_ACCOUNTS = [
@@ -27,23 +27,42 @@ const AuthContext = createContext<AuthContextValue>({
   hasPermission: () => false,
 });
 
+const USER_CACHE_KEY = "medisync_ai_cached_user";
+
+function getCachedUser(): UserProfile | null {
+  try {
+    const raw = localStorage.getItem(USER_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as UserProfile) : null;
+  } catch {
+    localStorage.removeItem(USER_CACHE_KEY);
+    return null;
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState<UserProfile | null>(() => getStoredToken() ? getCachedUser() : null);
+  const [loading, setLoading] = useState(() => !getStoredToken() || !getCachedUser());
   const [error, setError] = useState<string | null>(null);
 
   const bootstrapSession = async () => {
-    setLoading(true);
+    if (!user) setLoading(true);
     setError(null);
     const token = getStoredToken();
     if (token) {
       try {
         const res = await apiGet<UserProfile>("/api/auth/me");
         setUser(res.data);
+        localStorage.setItem(USER_CACHE_KEY, JSON.stringify(res.data));
         setLoading(false);
         return;
-      } catch {
+      } catch (err) {
+        if (err instanceof ApiError && err.status !== 401 && err.status !== 403) {
+          setLoading(false);
+          return;
+        }
         setStoredToken(null);
+        localStorage.removeItem(USER_CACHE_KEY);
+        setUser(null);
       }
     }
     try {
@@ -53,6 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       setStoredToken(res.access_token);
       setUser(res.user);
+      localStorage.setItem(USER_CACHE_KEY, JSON.stringify(res.user));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not connect to MediSync AI backend.");
     } finally {
@@ -71,6 +91,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem("medisync_ai_role_user", username);
     setStoredToken(res.access_token);
     setUser(res.user);
+    localStorage.setItem(USER_CACHE_KEY, JSON.stringify(res.user));
   };
 
   const hasPermission = (perm: string) => Boolean(user?.permissions.includes(perm));
@@ -96,3 +117,4 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 export function useAuth() {
   return useContext(AuthContext);
 }
+

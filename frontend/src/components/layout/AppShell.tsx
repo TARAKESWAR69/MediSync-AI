@@ -59,7 +59,6 @@ export function AppShell({
   };
 
   useEffect(() => {
-    loadAlerts();
     const handler = (e: Event) => {
       const detail = (e as CustomEvent).detail as { stale: boolean; cachedAt?: string };
       setStaleInfo(detail);
@@ -67,15 +66,12 @@ export function AppShell({
     window.addEventListener("medisync-connectivity", handler);
     const onOffline = () => setStaleInfo({ stale: true });
     const onOnline = () => setStaleInfo({ stale: false });
-    const onMutated = () => loadAlerts();
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
-    window.addEventListener("medisync-data-mutated", onMutated);
     return () => {
       window.removeEventListener("medisync-connectivity", handler);
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
-      window.removeEventListener("medisync-data-mutated", onMutated);
     };
   }, []);
 
@@ -93,7 +89,6 @@ export function AppShell({
         if (targetAlert) {
           setAlertToast(buildAlertResolutionToast(targetAlert));
         }
-        window.dispatchEvent(new CustomEvent("medisync-data-mutated"));
         window.setTimeout(() => {
           setAlerts((prev) => prev.filter((a) => a.id !== id));
         }, 1500);
@@ -102,7 +97,6 @@ export function AppShell({
         setAlerts((prev) =>
           prev.map((a) => (a.id === id ? { ...a, status: "acknowledged" } : a))
         );
-        window.dispatchEvent(new CustomEvent("medisync-data-mutated"));
       }
     } catch {
       // ignore
@@ -186,9 +180,10 @@ export function AppShell({
                 aria-label="Toggle notifications"
                 aria-expanded={alertsOpen}
                 onClick={() => {
-                  setAlertsOpen((o) => !o);
+                  const opening = !alertsOpen;
+                  setAlertsOpen(opening);
                   setRoleMenuOpen(false);
-                  loadAlerts();
+                  if (opening) loadAlerts();
                 }}
                 className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#FAFBF8] text-[#1E2E2A] hover:bg-white dark:border dark:border-[#2A3F3A] dark:bg-[#16221F] dark:text-[#EEF4F1] dark:hover:bg-[#1E2E2A] cursor-pointer"
               >
@@ -319,3 +314,4 @@ export function AppShell({
     </div>
   );
 }
+
